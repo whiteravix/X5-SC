@@ -1,0 +1,81 @@
+// رابط کاربری فارسی — همان متن‌های اپلیکیشن PS5 (i18n/locales/fa.json) برای کلیدهای مشترک
+const dict: Record<string, string> = {
+  'nav.discover': 'صفحه اصلی',
+  'nav.search': 'جست‌وجو',
+  'nav.browse': 'ژانر',
+  'nav.allGames': 'همهٔ بازی‌ها',
+  'nav.top': 'برترین‌ها',
+  'nav.new': 'انتشارهای جدید',
+  'nav.favorites': 'علاقه‌مندی‌ها',
+  'browse.featured': 'ویژه',
+  'browse.popularGenres': 'ژانرهای محبوب',
+  'browse.popularNow': 'محبوب‌های این روزها',
+  'browse.favorited': 'علاقه‌مندی',
+  'browse.addToFavorites': 'افزودن به علاقه‌مندی‌ها',
+  'browse.viewGame': 'دیدن بازی',
+  'browse.games': '{count} بازی',
+  'browse.reviews': '{count} نقد',
+  'catalog.library': 'مرور کتابخانه',
+  'catalog.favorites': 'علاقه‌مندی‌های شما',
+  'catalog.resultsFor': 'نتیجه‌ها برای «{query}»',
+  'catalog.empty.wishlistTitle': 'هنوز علاقه‌مندی ندارید',
+  'catalog.empty.wishlistHint': 'یک بازی را باز کنید و «افزودن به علاقه‌مندی‌ها» را بزنید تا اینجا بماند.',
+  'catalog.empty.filtersTitle': 'هیچ بازی‌ای با این فیلترها پیدا نشد',
+  'catalog.empty.filtersHint': 'یکی از فیلترهای بالا را بردارید، یا برای تغییرشان «فیلترها» را باز کنید.',
+  'search.placeholder': 'جست‌وجو در کتابخانه',
+  'search.games': 'جست‌وجوی بازی‌ها',
+  'search.close': 'بستن جست‌وجو',
+  'common.seeAll': 'دیدن همه',
+  'filters.title': 'فیلترها',
+  'filters.clearAll': 'پاک کردن همه',
+  'filters.facet.genre': 'ژانر',
+  'filters.facet.feature': 'قابلیت‌ها',
+  'filters.favorites': 'علاقه‌مندی‌ها',
+  'filters.remove': 'حذف فیلتر {name}',
+  'filters.active': 'فیلتر فعال',
+  'sort.label': 'مرتب‌سازی',
+  'game.about': 'دربارهٔ این بازی',
+  'game.details': 'جزئیات',
+  'game.features': 'قابلیت‌ها',
+  'game.related': 'بازی‌های مشابه',
+  'game.install': 'نصب',
+  'game.copyLink': 'کپی لینک',
+  'game.linkCopied': 'لینک کپی شد',
+  'game.facts.publisher': 'ناشر',
+  'game.facts.release': 'تاریخ انتشار',
+  'game.facts.size': 'حجم نصب',
+  'about.showMore': 'نمایش بیشتر',
+  'about.showLess': 'نمایش کمتر',
+  'gallery.view': 'دیدن تصویر {index}',
+}
+
+export const t = (key: string, vars?: Record<string, string | number>) => {
+  let s = dict[key] ?? key
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
+  return s
+}
+
+// ژانرها در داده انگلیسی می‌مانند (فیلتر و لینک‌ها)، فقط نمایش فارسی می‌شود
+const GENRE_FA: Record<string, string> = {
+  Action: 'اکشن',
+  Adventure: 'ماجراجویی',
+  Arcade: 'آرکید',
+  'Driving/Racing': 'مسابقه‌ای',
+  Family: 'خانوادگی',
+  Fighting: 'مبارزه‌ای',
+  Horror: 'ترسناک',
+  Indie: 'مستقل',
+  Party: 'مهمانی',
+  Puzzle: 'پازل',
+  RPG: 'RPG',
+  'Role Playing Games': 'RPG',
+  Racing: 'مسابقه‌ای',
+  Shooter: 'تیراندازی',
+  Simulation: 'شبیه‌سازی',
+  Simulator: 'شبیه‌سازی',
+  Sport: 'ورزشی',
+  Sports: 'ورزشی',
+  Strategy: 'استراتژی',
+}
+
+export const genreLabel = (genre: string) => GENRE_FA[genre] ?? genre
