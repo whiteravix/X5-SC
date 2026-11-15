@@ -68,6 +68,8 @@ export function Header({children}) {
     return true;
   };
 
+  const appsLabel = t('nav.apps') === 'nav.apps' ? 'Apps' : t('nav.apps');
+
   return (
     <FocusScope onAction={onAction} onBack={onBack}>
       {children}
@@ -123,6 +125,8 @@ export function Header({children}) {
                 </NavItem>
                 <NavItem focusKey={keyOf('files')} icon="folder" current={section === 'files'}
                   onPress={on.files} onLayout={track('files')} nextFocusDown={down} />
+                <NavItem focusKey={keyOf('apps')} icon="grid" label={appsLabel} current={section === 'apps'}
+                  onPress={on.apps} onLayout={track('apps')} nextFocusDown={down} />
                 <NavItem focusKey={keyOf('settings')} icon="settings" current={section === 'settings'}
                   onPress={on.settings} onLayout={track('settings')} nextFocusDown={down} />
                 {/* The bar ends here: Right (Left in Arabic) would otherwise fall through to the page below. */}
