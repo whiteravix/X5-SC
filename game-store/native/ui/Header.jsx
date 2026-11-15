@@ -125,7 +125,7 @@ export function Header({children}) {
                 </NavItem>
                 <NavItem focusKey={keyOf('files')} icon="folder" current={section === 'files'}
                   onPress={on.files} onLayout={track('files')} nextFocusDown={down} />
-                <NavItem focusKey={keyOf('apps')} icon="grid" label={appsLabel} current={section === 'apps'}
+                <NavItem focusKey={keyOf('apps')} icon="package" label={appsLabel} current={section === 'apps'}
                   onPress={on.apps} onLayout={track('apps')} nextFocusDown={down} />
                 <NavItem focusKey={keyOf('settings')} icon="settings" current={section === 'settings'}
                   onPress={on.settings} onLayout={track('settings')} nextFocusDown={down} />
