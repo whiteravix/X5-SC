@@ -4,6 +4,7 @@
 import {useCallback, useEffect, useState} from 'react';
 import {AppRegistry, DeviceInfo, View, Text, FocusScope} from '@ps5-react/core';
 import {LocaleProvider, useLocale, useT} from './i18n/index.js';
+import {AppsScreen} from './apps/AppsScreen.jsx';
 import {BrowsePage} from './browse/BrowsePage.jsx';
 import {DownloadsScreen} from './downloads/DownloadsScreen.jsx';
 import {FilesScreen} from './files/FilesScreen.jsx';
@@ -37,6 +38,7 @@ function Screen({screen}) {
   if (screen.name === 'game') return <GameScreen game={getGame(screen.id)} download={screen.download} onBack={pop} onOpenGame={openCard} />;
   if (screen.name === 'downloads') return <DownloadsScreen onBack={pop} onOpenGame={openGame} />;
   if (screen.name === 'files') return <FilesScreen onBack={pop} />;
+  if (screen.name === 'apps') return <AppsScreen onBack={pop} />;
   if (screen.name === 'settings') return <SettingsScreen onBack={pop} />;
   return <SearchScreen onBack={pop} onOpenGame={openCard} />;
 }
@@ -152,7 +154,7 @@ function App() {
         {onBrowse ? null : (
           // No background of its own: the root's canvas shows through, so a screen change does not
           // fill the whole screen twice. `screen` lets the header's Down return to where it was left.
-          <View key={key} className={immersive ? 'absolute inset-0' : top.name === 'downloads' || top.name === 'files'
+          <View key={key} className={immersive ? 'absolute inset-0' : top.name === 'downloads' || top.name === 'files' || top.name === 'apps'
             ? 'absolute inset-x-0 top-16 bottom-0' : 'absolute inset-x-0 top-16 bottom-10'}>
             <FocusScope focusKey="screen">
               <Screen screen={top} />
