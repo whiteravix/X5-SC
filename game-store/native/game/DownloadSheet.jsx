@@ -11,7 +11,7 @@ import {Icon} from '../ui/Icon.jsx';
 import {PlatformBadge} from '../ui/PlatformBadge.jsx';
 import {SideSheet} from '../ui/SideSheet.jsx';
 import {colors} from '../ui/colors.js';
-import {isXG5Cdn, preferredRelease, sourceSections} from './sources.js';
+import {preferredRelease, providerSections} from './sources.js';
 
 /**
  * The console versions of a title, PS5 first: one row per platform card, and a platform with several
@@ -73,13 +73,9 @@ function LinkRow({release, recommended, here, titleId}) {
   return (
     <>
       <FocusRing />
-      {isXG5Cdn(release.provider) ? <Icon name="download" size={18} color={colors.fg} />
-        : <Icon name="download" size={18} color={ink} />}
+      <Icon name="download" size={18} color={ink} />
       <View className="flex-1 gap-0.5">
         <View className="flex-row items-center gap-2">
-          <Text className="font-sans text-[15px] font-semibold text-fg">
-            {release.provider.replace(/^www\./, '') === 'Source 1' ? 'Top2D' : release.provider.replace(/^www\./, '')}
-          </Text>
           {recommended ? (
             <View className="rounded-sm bg-fg px-1.5 py-px">
               <Text className="font-sans text-xs font-semibold text-canvas">{t('sources.recommended')}</Text>
@@ -118,7 +114,8 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
   // another version's is picked by this sheet, so its first usable source is the one marked.
   const own = edition.id === current;
   const links = own ? releases || [] : edition.releases || [];
-  const sections = useMemo(() => sourceSections(links).filter(({group}) => group !== 'unavailable'), [links]);
+  // One block per source: the site's name as a header, its links underneath.
+  const sections = useMemo(() => providerSections(links.filter(release => !release.unavailableReason)), [links]);
   const recommended = own ? selected : preferredRelease(links);
   // Picking a link only selects it — the check mark moves and the space box recomputes; the sheet's
   // own Download button starts it.
@@ -143,16 +140,29 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
   // Floating on the page beside the sheet, above its dim and under its panel: out of the source box,
   // and on the side the panel does not cover.
   const {rtl} = useLocale();
+  // The bundles the page lists with this upload ("Premium Edition DLC content included").
+  const dlc = active?.dlc?.items?.length ? active.dlc : null;
+  const dlcTitle = dlc && /^[\x20-\x7E]+$/.test(dlc.label || '') ? dlc.label : t('downloadSheet.dlcIncluded');
   const aside = space ? (
-    <View className={`absolute top-40 w-[760px] gap-1 rounded-xl border border-line bg-canvas/95 px-4 py-3 ${rtl ? 'right-8' : 'left-8'}`}>
-      {short ? <Text className="font-sans text-sm font-semibold text-fg">{t('download.noFit')}</Text> : null}
-      {short && space.advice ? <Text className="font-sans text-sm text-muted">{space.advice}</Text> : null}
-      <Text className="font-sans text-sm text-fg">{t('downloadSheet.afterExtraction', {size: formatBytes(after)})}</Text>
-      <Text className="font-sans text-sm text-muted">{t('downloadSheet.neededNow', {size: formatBytes(need)})}</Text>
-      <Text className="font-sans text-sm text-muted">{t('downloadSheet.freeOn', {drive: space.drive, size: formatBytes(space.free ?? 0)})}</Text>
-      {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteBase')}</Text> : null}
-      {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.oneAtATime')}</Text> : null}
-      <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteAutoDelete')}</Text>
+    <View className={`absolute top-40 w-[760px] gap-3 ${rtl ? 'right-8' : 'left-8'}`}>
+      <View className="gap-1 rounded-xl border border-line bg-canvas/95 px-4 py-3">
+        {short ? <Text className="font-sans text-sm font-semibold text-fg">{t('download.noFit')}</Text> : null}
+        {short && space.advice ? <Text className="font-sans text-sm text-muted">{space.advice}</Text> : null}
+        <Text className="font-sans text-sm text-fg">{t('downloadSheet.afterExtraction', {size: formatBytes(after)})}</Text>
+        <Text className="font-sans text-sm text-muted">{t('downloadSheet.neededNow', {size: formatBytes(need)})}</Text>
+        <Text className="font-sans text-sm text-muted">{t('downloadSheet.freeOn', {drive: space.drive, size: formatBytes(space.free ?? 0)})}</Text>
+        {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteBase')}</Text> : null}
+        {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.oneAtATime')}</Text> : null}
+        <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteAutoDelete')}</Text>
+      </View>
+      {dlc ? (
+        <View className="gap-0.5 rounded-xl border border-line bg-canvas/95 px-4 py-3">
+          <Text className="font-sans text-sm font-semibold text-fg">{dlcTitle}</Text>
+          {dlc.items.map(item => (
+            <Text key={item} className="font-sans text-sm text-muted">{`– ${item}`}</Text>
+          ))}
+        </View>
+      ) : null}
     </View>
   ) : null;
   return (
@@ -179,13 +189,17 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
           ))}
         </View>
         {sections.length ? (
-          <View className="gap-1">
-            <Text className="mb-1 px-3 font-sans text-[13px] font-semibold text-subtle">{`${t('downloadSheet.links')} · ${links.length}`}</Text>
-            {sections.flatMap(({items}) => items).map(({release, index}) => (
-              <View key={release.id} onPress={() => choose(index)}
-                className="relative min-h-14 flex-row items-center gap-3 rounded-lg px-3 py-2 focused:bg-surface-2">
-                <LinkRow release={release} recommended={index === recommended} here={index === effective}
-                  titleId={edition.id} />
+          <View className="gap-4">
+            {sections.map(({name, items}) => (
+              <View key={name} className="gap-1">
+                <Text className="mb-1 px-3 font-sans text-[13px] font-semibold text-subtle">{name}</Text>
+                {items.map(({release, index}) => (
+                  <View key={release.id} onPress={() => choose(index)}
+                    className="relative min-h-14 flex-row items-center gap-3 rounded-lg px-3 py-2 focused:bg-surface-2">
+                    <LinkRow release={release} recommended={index === recommended} here={index === effective}
+                      titleId={edition.id} />
+                  </View>
+                ))}
               </View>
             ))}
           </View>

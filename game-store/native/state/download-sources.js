@@ -64,19 +64,32 @@ export function createSourceResolver({http}) {
     if (!response.ok && !(response.status >= 300 && response.status < 400)) throw new Error(`Provider HTTP ${response.status}.`);
     return response;
   }
+  // The file's own size from its headers, when it states one: the engine checks a download against it.
+  const contentLength = response => {
+    const length = Number(response.headers?.['content-length']);
+    return Number.isFinite(length) && length > 0 ? length : undefined;
+  };
   async function direct(url, signal, headers) {
     webURL(url);
     const response = await request(url, {method: 'HEAD', signal, headers});
     if (htmlResponse(response)) throw new BrowserRequired(url);
     if (response.status >= 300) throw new BrowserRequired(url, 'The final file redirects with custom headers. Choose another source.');
-    return {url: webURL(response.url || url).url, headers, rejectHtml: true};
+    return {url: webURL(response.url || url).url, headers, rejectHtml: true,
+      ...(contentLength(response) ? {expectedBytes: contentLength(response)} : {})};
   }
-  async function resolve(release, {signal, directURL} = {}) {
+  async function resolve(release, {signal, directURL, size} = {}) {
     if (directURL) return direct(directURL, signal);
     const url = release.browserUrl || release.url;
     const kind = sourceKind(release);
     if (kind === 'unavailable') throw new Error('Source unavailable: no download URL.');
-    if (kind === 'direct') return {url: webURL(url).url, rejectHtml: true};
+    if (kind === 'direct') {
+      if (!size) return {url: webURL(url).url, rejectHtml: true};
+      // A set's volume whose server closes early ends short. Its size, read from the file itself, is
+      // the only proof it is whole: without it the engine publishes a truncated part as done.
+      const probe = await direct(url, signal).catch(() => null);
+      return {url: webURL(url).url, rejectHtml: true,
+        ...(probe?.expectedBytes ? {expectedBytes: probe.expectedBytes} : {})};
+    }
     if (kind === 'manifest') throw new Error('Split manifests must be resolved by the queue.');
     if (kind === 'browser' || kind === 'datanodes') throw new BrowserRequired(url);
     const response = await request(url, {signal});

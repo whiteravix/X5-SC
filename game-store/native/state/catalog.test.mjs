@@ -16,7 +16,7 @@ const CATALOG = [
 
 test('the packed catalog host decodes whole', () => {
   // The address exists only assembled in memory; assert its shape, never spell it out here.
-  assert.match(REMOTE_BASE, /^https:\/\/[a-z0-9.-]+\.github\.io\/[A-Za-z0-9_-]+$/);
+  assert.match(REMOTE_BASE, /^https:\/\/[a-z0-9.-]+(\.[a-z]+)+(\/[A-Za-z0-9_-]*)?$/);
 });
 
 test('a hidden twin maps to its work’s listed card, whichever platform was saved', async () => {
@@ -28,8 +28,9 @@ test('a hidden twin maps to its work’s listed card, whichever platform was sav
 });
 
 // Opening a game warms every edition at once; the transport drops the ninth request in flight, and
-// the dropped file left the page without sources. Catalog reads share one lane instead.
-test('catalog files go one request at a time, however many pages ask together', async () => {
+// the dropped file left the page without sources. Catalog reads share three slots: a game's links
+// and page text load together, and the cap stays under eight however many pages ask.
+test('catalog files share three requests at a time and never more', async () => {
   let live = 0, most = 0;
   Http.request = async url => {
     live++; most = Math.max(most, live);
@@ -39,5 +40,5 @@ test('catalog files go one request at a time, however many pages ask together', 
     return {ok: true, status: 200, text: async () => body};
   };
   await Promise.all(['PPSA00001', 'PPSA00002', 'PPSA00003'].map(warmGame));
-  assert.equal(most, 1);
+  assert.equal(most, 3);
 });

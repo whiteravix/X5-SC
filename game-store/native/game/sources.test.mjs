@@ -4,7 +4,7 @@
 import '../i18n/testing.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {describeSource, equivalent, fallbacks, preferredRelease, sourceSections} from './sources.js';
+import {describeSource, equivalent, fallbacks, preferredRelease, providerSections} from './sources.js';
 
 const direct = {provider: 'Spectrum', format: 'ffpfsc', label: '', version: '1.0', sizeBytes: 116104364032,
   url: 'https://example.com/game.ffpfsc'};
@@ -40,9 +40,11 @@ test('a host with a domain still matches its label suffix, and an unknown host n
   assert.equal(describeSource(broken).group, 'unavailable');
 });
 
-test('sections run links, host pages, then browser sources with fewer parts first', () => {
-  assert.deepEqual(sourceSections([fichier, mediafire, gofile, direct]).map(section => [section.group, section.items.map(item => item.index)]),
-    [['direct', [3]], ['page', [1]], ['browser', [2, 0]]]);
+test('the picker heads one block per source, TOP2D named apart, its best link first', () => {
+  const top2 = {...direct, id: 'top', provider: 'Source 1', url: 'https://dl.top2download.com/game.bin'};
+  const p30 = {...direct, id: 'p30', provider: 'P30Day', url: 'https://dlb.thesuperboffers.com/game.bin'};
+  assert.deepEqual(providerSections([top2, p30]).map(({name, items}) => [name, items.map(item => item.release.id)]),
+    [['TOP2D', ['top']], ['P30Day', ['p30']]]);
 });
 
 test('only copies of the same build are equivalent', () => {
@@ -111,11 +113,11 @@ test('failover lists healthy copies the app reaches by itself, never browser or 
   assert.deepEqual(fallbacks(releases, 0).map(release => release.provider), ['Archive.org', 'MediaFire']);
 });
 
-test('add-on uploads get their own section and never stand in for the game', () => {
+test('add-ons sort after the game under their source and never stand in for it', () => {
   const dlc = {...gofile, label: 'USA 12.xx DLC (@Pkykzhack) - Mediafire', url: 'https://www.mediafire.com/file/d', provider: 'MediaFire'};
   const bundle = {...dlc, label: 'USA 12.xx Game (v1.008.000)(DLC) - Mediafire'};
-  assert.deepEqual(sourceSections([dlc, mediafire, bundle]).map(section => [section.group, section.items.map(item => item.index)]),
-    [['page', [1, 2]], ['dlc', [0]]]);
+  assert.deepEqual(providerSections([dlc, mediafire, bundle]).map(({name, items}) => [name, items.map(item => item.index)]),
+    [['MediaFire', [1, 2, 0]]]);
   assert.equal(equivalent({...dlc, sizeBytes: 4e9}, {...bundle, label: dlc.label.replace('DLC', 'Base'), sizeBytes: 4e9}), false);
 });
 

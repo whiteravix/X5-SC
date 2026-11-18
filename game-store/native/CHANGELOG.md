@@ -1,5 +1,28 @@
 # Native app changelog
 
+## 0.5.6
+
+- Scrolling to the last game no longer freezes: the library asked for another row batch at the end
+  of a finished list and re-rendered the grid without ever stopping.
+- The filters name the main source TOP2D, as the download box already did, instead of "Source 1".
+- The catalog loads on a slow link: the startup fetch accepts a compressed answer (the file is about
+  7x smaller gzipped) and waits 40 s instead of 15 before offering Retry.
+
+## 0.5.5
+
+- The download box groups its links under their source: a Top2D header with its links, then a
+  P30Day header with its own. Each source's best link comes first, and the site name is no longer
+  repeated on every row.
+- Under the space box, the sheet lists the DLC a game page names ("Premium Edition DLC content
+  included") when the chosen link carries it.
+- A set volume is checked against the size the server states before it counts as done: a transfer
+  the host cuts short fails that volume and is fetched again instead of passing, so a set no longer
+  downloads to the end and unpacks as a partial game. Extraction also refuses a set whose volume on
+  disk is shorter than measured.
+- Resume forgets the link a job failed with, so a dead or mistyped link is resolved again from the
+  catalog instead of being retried forever.
+- Versions a source states for its uploads (base, update, backport, DLC) are shown on the rows.
+
 ## 0.5.4
 
 - A set whose parts unpack into a single 7z now extracts that archive too, after the parts go, and

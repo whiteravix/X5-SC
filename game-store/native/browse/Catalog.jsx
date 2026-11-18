@@ -4,7 +4,7 @@
 import {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {View, Text, Image, VirtualList, FocusScope, useIsFocused} from '@ps5-react/core';
 import {SPAN_MAX, fitBytes, useLocale, useT} from '../i18n/index.js';
-import {activeCount, catalogEpoch, filterGames, sortGames} from '../state/catalog.js';
+import {activeCount, catalogEpoch, filterGames, sortGames, warmGame} from '../state/catalog.js';
 import {useNavActions} from '../state/nav.jsx';
 import {useStore} from '../state/store.jsx';
 import {ButtonGlyph} from '../ui/ButtonHints.jsx';
@@ -36,6 +36,14 @@ const AHEAD = [2, 5];
 const SETTLE_MS = 200;
 const fetched = new Set();
 let settle = null;
+// A card focused for a moment starts its links loading, so the sheet opens with them. Opening the
+// page warms the same files; a card only scrolled past never spends the request.
+const WARM_MS = 350;
+let warm = null;
+function warmSoon(id) {
+  clearTimeout(warm);
+  warm = setTimeout(() => { warmGame(id).catch(() => {}); }, WARM_MS);
+}
 const coverBox = {width: px(CARD_WIDTH), height: px(Math.round(CARD_WIDTH * 4 / 3)), resizeMode: 'cover'};
 function prefetchBelow(games, index) {
   clearTimeout(settle);
@@ -59,6 +67,9 @@ const Grid = memo(function Grid({games, enter}) {
   const {openGame} = useNavActions();
   const [limit, setLimit] = useState(BATCH);
   const [filled, setFilled] = useState(STEP);
+  // A new grid starts at its first batch; a limit carried over from another list would mount
+  // every card of a long library at once.
+  useEffect(() => { setLimit(BATCH); }, [games]);
   const entering = useRef(enter);
   useEffect(() => {
     if (filled >= FIRST) {
@@ -75,13 +86,16 @@ const Grid = memo(function Grid({games, enter}) {
   const renderItem = useCallback(({item: game, index}) => (
     <GameCard game={game} width={CARD_WIDTH} detailed rowEnd={index % COLUMNS === COLUMNS - 1}
       enterDelay={entering.current ? index * STAGGER : undefined}
-      onFocus={() => prefetchBelow(all.current, index)} onPress={() => openGame(game.id, `card:${game.id}`)} />
+      onFocus={() => { prefetchBelow(all.current, index); warmSoon(game.id); }}
+      onPress={() => openGame(game.id, `card:${game.id}`)} />
   ), [openGame]);
   return (
     <VirtualList className="mt-6" data={games.slice(0, filled < FIRST ? filled : limit)} numColumns={COLUMNS}
       itemHeight={CARD_HEIGHT}
       rowGap={40} columnGap={24} initialNumRows={3} keyExtractor={game => game.id}
-      onEndReached={() => setLimit(count => count + BATCH)} renderItem={renderItem} />
+      // The end of a short list keeps asking; growing past it re-rendered the whole grid forever.
+      onEndReached={() => setLimit(count => count >= games.length ? count : Math.min(games.length, count + BATCH))}
+      renderItem={renderItem} />
   );
 }, sameGrid);
 

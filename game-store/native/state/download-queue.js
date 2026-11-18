@@ -844,7 +844,7 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       job.state = 'resolving'; job.message = t('downloads.part', {part: index + 1, parts: job.parts.length}); active.transferring = false; change();
       const source = job.release.parts[index].sources[part.sourceIndex || 0]; job.currentSource = source;
       if (!part.options) {
-        const resolved = await sources.resolve(source, {signal, directURL: job.directURL});
+        const resolved = await sources.resolve(source, {signal, directURL: job.directURL, size: true});
         part.options = {...resolved, expectedBytes: resolved.expectedBytes || undefined,
           sha256: source.sha256 || undefined};
         delete job.directURL; change();
@@ -912,6 +912,13 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       if (refusal) throw new Error(refusal);
     }
     if (job.state === 'pausing') return;
+    // A volume the drive holds short of what the server said (a file cut, a copy interrupted) would
+    // extract as a partial game; stop before the unpack instead.
+    const short = job.parts.find(part => {
+      const size = fs.stat(part.destination)?.size;
+      return typeof size === 'number' && part.total != null && size < part.total;
+    });
+    if (short) throw new Error(`Part ${short.number} of ${job.parts.length} is incomplete. Resume to fetch it again.`);
     await extract(job, job.parts.map(part => part.destination));
     notifications.show(t('downloads.notice.complete'), job.title);
     if (job.state === 'installer-required' && canInstall()) await install(job);
@@ -1332,7 +1339,9 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     resume(id) {
       const job = find(id);
       if (job.state !== 'paused' && job.state !== 'failed') return;
-      delete job.reresolved;
+      // A link saved for a part that then failed may be why it failed (a dead or mistyped URL);
+      // resuming resolves it from the release again.
+      delete job.directURL; delete job.reresolved;
       job.state = 'queued'; job.error = ''; change(); pump();
     },
     async restart(id) {

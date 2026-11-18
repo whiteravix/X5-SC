@@ -668,7 +668,9 @@ async function finishedImage(f, entry = game) {
 }
 
 const listed = (fields = {}) => ({path: '/data/homebrew/game.ffpfsc', title_id: 'PPSA12345', source_type: 'image', managed: true, installed: true, ...fields});
-const routes = f => f.calls.map(call => call.url.split('/api/v1/')[1]);
+// Only ShadowMount's API calls; the same http fake also sees download probes (a volume's size).
+const routes = f => f.calls.filter(call => call.url.includes('/api/v1/'))
+  .map(call => call.url.split('/api/v1/')[1]);
 
 test('an image ShadowMount installed while the app was closed shows as installed once asked, never at launch', async () => {
   const f = fixture();
@@ -1772,6 +1774,22 @@ function captureFixture({multipart = false, realResolver = false, page = {}, tot
   return {...f, queue, source, url, capture, resolve, reject, opened, requests};
 }
 const settleCapture = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+test('resuming a failed set drops the part link it failed with and asks the source again', async () => {
+  const f = fixture();
+  f.dependencies.sources = {resolve: async (_, {directURL} = {}) => {
+    if (directURL) throw new Error('Source unavailable: HTTP 404. Choose another source.');
+    const {BrowserRequired} = await import('./download-sources.js');
+    throw new BrowserRequired('https://example.com/file');
+  }};
+  const queue = createDownloadQueue(f.dependencies);
+  const id = queue.enqueue(game, set, '/data'); for (let i = 0; i < 4; i++) await settle();
+  assert.equal(queue.snapshot()[0].state, 'awaiting-browser');
+  // The link entered by hand fails; resuming must ask the source again, not reuse it.
+  queue.continueWithURL(id, 'https://example.com/entered.rar'); await settle(); await settle();
+  assert.equal(queue.snapshot()[0].state, 'failed');
+  queue.resume(id); await settle(); await settle();
+  assert.equal(queue.snapshot()[0].state, 'awaiting-browser');
+});
 test('Vikingfile capture selects the real filename and starts the validated file ahead of waiting jobs', async () => {
   const f = captureFixture();
   const id = f.queue.enqueue(game, f.source, '/data'); await settleCapture();

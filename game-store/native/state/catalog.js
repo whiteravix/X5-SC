@@ -23,28 +23,42 @@ const NO_PAGE = {about: [], shots: [], summary: ''};
 // and the game pages see the remote catalog from the first frame.
 // The catalog host, XOR-packed so a strings scan of the binary shows no URL. That only has to beat
 // a casual look: the console's own traffic gives the host to anyone determined.
-export const REMOTE_BASE = '322e2e2a296075752d32332e3f283b2c3322743d332e322f387433357502193b2e6f'
+export const REMOTE_BASE = '322e2e2a2960757522393b2e6f742d3331333d3b373f29743328'
   .replace(/../g, byte => String.fromCharCode(parseInt(byte, 16) ^ 0x5A));
 // The native transport rejects a maxBytes above 4 MiB (network_api.cpp), which fails the call
-// before any request is made. games.json is about 124 KiB.
+// before any request is made. games.json is about 770 KiB (125 KiB compressed).
 const MAX_CATALOG_BYTES = 4 * 1024 * 1024;
 const remoteMemory = new Map();
 
 const isGameList = value => Array.isArray(value)
   && value.every(game => game && typeof game.id === 'string' && typeof game.title === 'string');
 
-const FETCH_TIMEOUT_MS = 15000;
-// The native transport refuses a 9th request while eight are in flight ("download/request queue is
-// full"), and cover images share it: catalog files go one at a time so a game's page text is never
-// the request that loses.
-let lane = Promise.resolve();
+// A catalog card carries four URLs; games.json outgrew a short deadline on a slow link, so the
+// startup fetch gives it 40 s before offering Retry.
+const FETCH_TIMEOUT_MS = 40000;
+// The native transport refuses a 9th request while eight are in flight. A game's links and its page
+// text are two files, so up to three catalog reads share the transport: a game opens after one round
+// trip instead of two, and three still leave room under the cap for the rest of the app.
+const MAX_INFLIGHT = 3;
+let inflight = 0;
+const waiting = [];
+
+function takeSlot() {
+  if (inflight < MAX_INFLIGHT) { inflight++; return Promise.resolve(); }
+  return new Promise(resolve => waiting.push(resolve));
+}
+
+function freeSlot() {
+  const next = waiting.shift();
+  if (next) next(); // the slot passes on; the count stays
+  else inflight--;
+}
 
 async function fetchRemote(name, validate) {
   const cached = remoteMemory.get(name);
   if (cached != null) return JSON.parse(cached);
-  const current = lane.then(() => fetchQueued(name, validate));
-  lane = current; // fetchQueued never rejects: every failure resolves null
-  return current;
+  await takeSlot();
+  try { return await fetchQueued(name, validate); } finally { freeSlot(); }
 }
 
 async function fetchQueued(name, validate) {
@@ -66,7 +80,7 @@ async function fetchQueued(name, validate) {
     console.error(`catalog: ${name} failed: ${error && error.message ? error.message : error}`);
     return null;
   } finally {
-    clearTimeout(timer); // a settled fetch must not hold one of the engine's 64 timer slots for 15 s
+    clearTimeout(timer); // a settled fetch must not hold one of the engine's 64 timer slots for 40 s
   }
 }
 
@@ -256,6 +270,7 @@ const HOST_NAMES = {
   'pippo26442999.github': 'Pippo mirror', datanodes: 'DataNodes', mediafire: 'MediaFire', filekeeper: 'FileKeeper',
   datavaults: 'DataVaults', spectrum: 'Spectrum', buzzheavier: 'Buzzheavier', gofile: 'Gofile', rapidgator: 'Rapidgator',
   filecrypt: 'Filecrypt', fileditchfiles: 'FileDitch', ranoz: 'Ranoz', transfer: 'Transfer.it',
+  p30day: 'P30Day', 'Source 1': 'TOP2D', 'source 1': 'TOP2D', top2d: 'TOP2D',
 };
 // Hosts with fewer games make rows nobody picks.
 const MIN_HOST_GAMES = 20;

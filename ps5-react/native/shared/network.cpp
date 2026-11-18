@@ -541,7 +541,7 @@ bool verify_file(Job& job) {
 
 } // namespace
 
-bool configure_transport(void* handle, const std::string& url, bool follow_redirects) {
+bool configure_transport(void* handle, const std::string& url, bool follow_redirects, bool compressed) {
   CURL* curl = static_cast<CURL*>(handle);
   bool ok = true;
   const auto set = [&](CURLoption option, auto value) {
@@ -558,7 +558,8 @@ bool configure_transport(void* handle, const std::string& url, bool follow_redir
   // parts mid-set), so the console downloads without certificate verification. Accidental damage is
   // still refused — RAR volume CRCs and the extraction preflight reject damaged archives.
   set(CURLOPT_SSL_VERIFYPEER, 0L); set(CURLOPT_SSL_VERIFYHOST, 0L);
-  set(CURLOPT_ACCEPT_ENCODING, "identity");
+  // A JSON answer is ~7x smaller gzipped; a file download must keep its own bytes and ranges.
+  set(CURLOPT_ACCEPT_ENCODING, compressed ? "" : "identity");
   set(CURLOPT_USERAGENT, "PS5React/0.1");
   set(CURLOPT_CONNECTTIMEOUT, 10L);
   set(CURLOPT_LOW_SPEED_LIMIT, 1L); set(CURLOPT_LOW_SPEED_TIME, 30L);
@@ -1060,7 +1061,9 @@ bool Service::configure(Transfer& t) {
   const bool ranged = source ? source->ranged : job.ranged;
   if (ranged && !t.probe && !validator.empty()) add("If-Range: " + validator);
   // Custom application headers must never be forwarded to an unrelated redirect origin.
-  if (!configure_transport(t.curl, url, job.request.follow_redirects && job.request.headers.empty())) ok = false;
+  // A request with no destination is a JSON/text answer (Http.request): it may arrive compressed.
+  if (!configure_transport(t.curl, url, job.request.follow_redirects && job.request.headers.empty(),
+                           job.request.destination.empty())) ok = false;
   // body() copies each callback into one block, so curl must never hand over more than a block. Smaller
   // still: older curl gives every one of the 64 transfers its own buffer, out of the title's heap.
   set(CURLOPT_BUFFERSIZE, 64L * 1024);

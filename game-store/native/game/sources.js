@@ -127,6 +127,13 @@ export function preferredRelease(releases) {
   return releases.map(ranked).sort(compare)[0]?.index ?? 0;
 }
 
+/** The name the picker shows for a feed: older catalogs call the scraped one "Source 1". */
+export const providerName = release => {
+  const name = (release.provider || '').replace(/^www\./, '');
+  return name === 'Source 1' ? 'TOP2D' : name;
+};
+
+
 /** The sources a download of `releases[selected]` may switch to, best first: copies the app reaches by itself. */
 export function fallbacks(releases, selected) {
   return releases.map(ranked)
@@ -135,18 +142,16 @@ export function fallbacks(releases, selected) {
 }
 
 /**
- * The picker's sections in order, each `{group, items: [{release, index}]}`, empty ones left out;
- * browser sources by fewest parts. Add-ons ('dlc') get their own section, so none reads as the game.
+ * The picker's sections in order, one per source, its best link first: a header per site and its
+ * links under it. Empty sections are left out.
  */
-export function sourceSections(releases) {
-  const sections = ['direct', 'page', 'browser', 'dlc', 'unavailable'].map(group => ({group, items: []}));
-  releases.forEach((release, index) => {
-    const {group} = describeSource(release);
-    const into = group !== 'unavailable' && isDlc(release) ? 'dlc' : group;
-    sections.find(section => section.group === into).items.push({release, index});
-  });
-  // Every browser part asks for its own typed link, so fewer parts come first.
-  const links = ({release}) => release.parts?.length ?? 1;
-  sections[2].items.sort((a, b) => links(a) - links(b));
-  return sections.filter(section => section.items.length);
+export function providerSections(releases) {
+  const names = [], groups = new Map();
+  for (const {release, index} of releases.map(ranked).sort(compare)) {
+    const name = providerName(release);
+    if (!groups.has(name)) { groups.set(name, []); names.push(name); }
+    groups.get(name).push({release, index});
+  }
+  return names.map(name => ({name, items: groups.get(name)}));
 }
+

@@ -45,6 +45,23 @@ test('Buzzheavier reads HX-Redirect and never forwards HX headers to the downloa
   assert.equal(calls[2].options.headers, undefined);
 });
 
+test('a set volume reads its size from the file so a short download cannot pass as complete', async () => {
+  const calls = [];
+  const resolver = createSourceResolver({http: {request: async (url, options) => {
+    calls.push({url, options});
+    return {url, status: 200, ok: true, headers: {'content-type': 'application/octet-stream', 'content-length': '4294967296'},
+      text: async () => ''};
+  }}});
+  const resolved = await resolver.resolve({url: 'https://dl4.example/Game.part01.rar'}, {size: true});
+  assert.equal(resolved.expectedBytes, 4294967296);
+  assert.equal(calls[0].options.method, 'HEAD');
+  // A host that refuses the probe still downloads as before, without a size to check.
+  const mute = createSourceResolver({http: {request: async () => { throw new Error('Provider HTTP 405.'); }}});
+  const fallback = await mute.resolve({url: 'https://dl4.example/Game.part02.rar'}, {size: true});
+  assert.equal(fallback.expectedBytes, undefined);
+  assert.equal(fallback.url, 'https://dl4.example/Game.part02.rar');
+});
+
 test('challenge pages and HTML final URLs require browser verification; dead links stay unavailable', async () => {
   const resolver = createSourceResolver({http: {request: async url => reply(url, '<html>Verify</html>')}});
   await assert.rejects(resolver.resolve({url: 'https://mediafire.com/file/x'}), BrowserRequired);
