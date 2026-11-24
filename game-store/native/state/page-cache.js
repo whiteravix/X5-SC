@@ -16,7 +16,9 @@ export function createPageCache(read) {
     if (!/^data\/pages\/[a-z0-9%_-]+\.json$/i.test(file)) throw new Error('Invalid page data path.');
     let page = pages.get(file);
     if (!page) {
-      page = JSON.parse(read(file));
+      // The reader may hand back the parsed entry from the merged catalogue; a file reads as text.
+      const raw = read(file);
+      page = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!Array.isArray(page.about) || !Array.isArray(page.shots)) throw new Error('Invalid page data; rebuild the catalog.');
       if (pages.size === KEPT) pages.delete(pages.keys().next().value);
     }

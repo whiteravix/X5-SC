@@ -34,6 +34,8 @@ export function useDownload(game, release, root, alternatives) {
       else if (job.state === 'installer-required') queue.install(job.id);
       else if (job.state === 'paused' || job.state === 'failed') { started.current = true; queue.resume(job.id); }
       else if (job.state === 'awaiting-browser') queue.openBrowser(job.id);
+      // A PKG in homebrew installs now; an image waits for ShadowMount's scan.
+      else if (job.state === 'downloaded' && job.packages?.length) queue.install(job.id);
       else if (job.state === 'downloaded') void queue.register(job.id).catch(failure => setError(failure.message));
     } catch (failure) { setError(failure.message); }
   };

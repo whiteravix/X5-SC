@@ -292,10 +292,50 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     return true;
   }
 
-  // A PKG installs through the console's service as soon as it is down. A refused install leaves the
-  // file and the job as they were, to retry from the page or the file manager. A dump's backport PKG
-  // patches the installed game for older firmware: it goes after the game, and a console that refuses
-  // it (a firmware it does not target) still has the game.
+  // Downloading a PKG is the job done: the file moves to homebrew, where the console's installer and
+  // the person can both reach it. Installing is a choice offered on the row and the game page.
+  async function publishPackage(job) {
+    const sources = (job.packages?.length ? job.packages : [job.downloadDestination || job.artifact.destination])
+      .filter(Boolean);
+    const target = `${job.root}/homebrew`;
+    try { fs.mkdir(target, {recursive: true}); } catch (error) {
+      console.log(`[download-queue] homebrew not created: ${error.message}`);
+      return;
+    }
+    storageIdentity(job);
+    const moved = [];
+    for (const path of sources) {
+      if (!fs.exists(path)) continue;
+      if (path.startsWith(`${target}/`)) { moved.push(path); continue; }
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      const dot = name.lastIndexOf('.');
+      const base = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : '';
+      let destination = `${target}/${name}`, at = 2;
+      while (fs.exists(destination)) destination = `${target}/${base}-${at++}${extension}`;
+      try {
+        fs.rename(path, destination);
+        if (fs.exists(`${path}.complete`)) fs.rename(`${path}.complete`, `${destination}.complete`);
+        moved.push(destination);
+      } catch (error) { console.log(`[download-queue] ${name} not moved to homebrew: ${error.message}`); }
+    }
+    if (!moved.length) return;
+    job.packages = moved;
+    job.artifact.nextAction = 'downloaded';
+    job.artifact.destination = moved[0];
+    job.state = 'downloaded'; job.error = '';
+    job.message = t('downloads.pkgReady', {path: moved[0]});
+    // The folder an archive was extracted into held only the packages, which are out now.
+    if (job.output?.startsWith(`${downloadsOn(job.root)}/extracted/`)) {
+      try { if (!fs.readDir(job.output).length) await fs.removeAsync(job.output); }
+      catch (error) { console.log(`[download-queue] ${job.output} stays: ${error.message}`); }
+    }
+    change();
+  }
+
+  // A PKG installs through the console's service when the person asks. A refused install leaves the
+  // file in homebrew and the job as it was, to retry from the page or the file manager. A dump's
+  // backport PKG patches the installed game for older firmware: it goes after the game, and a
+  // console that refuses it (a firmware it does not target) still has the game.
   async function install(job) {
     const paths = job.packages ?? [job.downloadDestination || job.artifact.destination];
     // A set carries the base game and its extras — DLC packs, backports, an original-firmware copy —
@@ -314,6 +354,11 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
           console.log(`[download-queue] install completed ${path}`);
         } catch (error) {
           console.log(`[download-queue] install refused ${path}:`, error.message);
+          // "The file is not a PKG" is what a damaged or half-written archive leaves behind; the
+          // generic "install failed" hides that the download itself is the suspect.
+          if (/not a PKG/i.test(error.message || '')) {
+            error.message = `${error.message} — ${t('downloads.pkgNotValid')}`;
+          }
           if (!extra(path) || ordered.every(extra)) throw error;
         } finally { off(); }
       }
@@ -333,7 +378,9 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
         }
       }
     } catch (error) {
-      job.state = 'installer-required'; job.error = error.message;
+      // The download is still whole in homebrew: only the install failed.
+      job.state = job.artifact.nextAction === 'downloaded' ? 'downloaded' : 'installer-required';
+      job.error = error.message;
       job.message = t('downloads.installFailed');
       // The download-complete notice already fired, so a refusal here is otherwise invisible.
       notifications.show(t('downloads.installFailed'), job.title);
@@ -457,8 +504,9 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       // A system notice, since a download of tens of GB ends long after the user left the app's screens.
       if ((job.artifact.nextAction === 'extraction-required' || job.output) && archives) await extract(job, [job.downloadDestination]);
       delete job.reresolved;
+      // A PKG is a finished download: it moves to homebrew and the install is the person's choice.
+      if (job.state === 'installer-required') await publishPackage(job);
       notifications.show(t('downloads.notice.complete'), job.title);
-      if (job.state === 'installer-required' && canInstall()) await install(job);
     } catch (error) {
       console.log('[download-queue] transfer stopped:', error.message);
       // Stopped by stallWatch: it starts over at once, as Pause and Resume would.
@@ -533,15 +581,19 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     delete job.routing; change();
   }
 
-  // Follow a single chain of archive wrappers to the game, without choosing between folders.
+  // The game folder inside an extraction: follow a single chain of wrapper folders, or pick the one
+  // folder that holds eboot.bin and sce_sys/param.json when an app zip put tools/ or docs/ beside it.
+  const gameRoot = path => fs.exists(`${path}/eboot.bin`) && fs.exists(`${path}/sce_sys/param.json`);
   function gameFolder(output) {
     for (let depth = 0; depth <= 16; depth++) {
-      if (fs.exists(`${output}/eboot.bin`) && fs.exists(`${output}/sce_sys/param.json`)) return output;
+      if (gameRoot(output)) return output;
       let children;
       try { children = fs.readDir(output).filter(entry => entry.isDirectory && !entry.name.startsWith('.ps5-react')); }
       catch { return null; }
-      if (children.length !== 1) return null;
-      output = `${output}/${children[0].name}`;
+      if (children.length === 1) { output = `${output}/${children[0].name}`; continue; }
+      // Ambiguous top level: only one child may claim to be a game, or the app picks nothing.
+      const games = children.map(entry => `${output}/${entry.name}`).filter(gameRoot);
+      return games.length === 1 ? games[0] : null;
     }
     return null;
   }
@@ -768,7 +820,14 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
         job.state = 'downloaded'; job.message = t('downloads.extractedReady', {parts: job.parts ? 'all' : 'one'});
       }
     }
-    if (!keepInputs) await clearInputs(job, files);
+    // The archives stay: when the app's own unpack or the console's install fails, the person can
+    // extract them with another tool. Only the engine's completion receipts go.
+    if (!keepInputs) await dropReceipts(job, files);
+  }
+
+  async function dropReceipts(job, files) {
+    try { await Promise.all(files.map(path => fs.removeAsync(`${path}.complete`))); }
+    catch (error) { console.log('[download-queue] receipts not removed:', error.message); }
   }
 
   // Saved before the inputs go: a job still 'extracting' after a crash would download them again.
@@ -785,14 +844,17 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
 
   const setDirectory = job => job.artifact?.directory ?? `${downloadsOn(job.root)}/sets/${folderName(job)}`;
 
-  // Volume sizes are learned as each starts; an unknown one is taken to be as large as the largest
-  // known. Until extraction deletes them, the volumes and what they extract to share the drive.
+  // What the volumes still need plus room for their extraction. The feed's set total stands in until
+  // every volume is measured; only a set that states none projects its unknown volumes from the
+  // largest known one (16 x 4 GiB read a 16-volume set that way and refused games that fit).
   function setNeed(job, extracted = 0) {
     const sizes = job.parts.map(item => item.total ?? item.options?.expectedBytes ?? null);
+    const known = sizes.reduce((sum, size) => sum + (size || 0), 0);
+    const unknown = sizes.filter(size => size == null).length;
     const largest = Math.max(0, ...sizes.filter(Boolean));
-    const size = index => sizes[index] ?? largest;
-    // What an extraction running alongside has written already takes no more room.
-    return Math.max(0, job.parts.reduce((sum, item, index) => sum+size(index)+(item.completed ? 0 : Math.max(0, size(index)-item.written)), 0)-extracted);
+    const total = sizes.every(Boolean) ? known : job.release.sizeBytes || known + largest * unknown;
+    const written = job.parts.reduce((sum, item) => sum + (item.written || 0), 0);
+    return Math.max(0, total * 2 - written - extracted);
   }
 
   // Everything a finished job put on its drive, receipts and sidecars included. Only paths inside the
@@ -812,7 +874,7 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     // published image, and the extraction folder the archive's other files stay in.
     const staging = job.output?.startsWith(`${job.root}/homebrew/`) ? job.output : null;
     const paths = [job.artifact.destination, job.downloadDestination, job.output, job.publishTo, extracted, staging,
-      ...job.published || [], job.release.parts && setDirectory(job)]
+      ...job.published || [], ...job.packages || [], job.release.parts && setDirectory(job)]
       .filter(Boolean).flatMap(path => [path, ...['.complete', '.complete.tmp', '.part', '.resume', '.resume.tmp'].map(suffix => path+suffix)]);
     return [...new Set(paths)].filter(path => managed(path)
       && !jobs.some(other => other !== job && [other.artifact.destination, other.downloadDestination, other.output, other.publishTo]
@@ -829,8 +891,17 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     try { fs.writeFile(`${job.artifact.directory}/job.json`,
       JSON.stringify({gameId: job.gameId, releaseId: job.release.id, root: job.root, title: job.title})); }
     catch (error) { console.log(`[download-queue] recovery marker not written: ${error.message}`); }
-    job.parts ||= job.release.parts.map(part => ({number: part.number,
-      destination: `${job.artifact.directory}/part-${part.number}.bin`, written: 0, completed: false}));
+    // The archive's own file name, so the volumes can be unRARed by any tool if the app's unpack or
+    // install fails; a source without a name still gets part-N.bin.
+    job.parts ||= job.release.parts.map(part => {
+      const url = String(part.sources?.[0]?.url || '').split(/[?#]/)[0];
+      let name = '';
+      try { name = decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/[^a-z0-9_.-]/gi, '_'); }
+      catch { name = ''; }
+      return {number: part.number,
+        destination: `${job.artifact.directory}/${/\.[a-z0-9]{2,5}$/i.test(name) ? name : `part-${part.number}.bin`}`,
+        written: 0, completed: false};
+    });
     // The catalog's set total, so the bar has a total before any volume reports its own. The parts
     // themselves carry none: a part's size is only known from the file, and the engine checks it.
     if (job.release.sizeBytes && !job.total) job.total = job.release.sizeBytes;
@@ -879,14 +950,15 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
         // Resumed ranges can overshoot the volume by a few bytes; a row reading "105 of 104 GB" reads broken.
         if (part.total != null) part.written = Math.min(part.written, part.total);
         job.written = job.parts.reduce((sum, item) => sum+item.written,0);
-        // The site's set size comes from its own "4 GB parts" labels, while its parts are 4 GiB: a
-        // 25-volume set reads 97 GB there and 104 GB here. Project from measured parts, the largest
-        // standing in for unknown, so the total never jumps and written never overflows it.
+        // Once every volume is measured the sum is the truth (the engine's own ranged-GET total).
+        // Until then the feed's set total stands in; only a set that states none projects its
+        // unknown volumes from the largest known one — which read a 16-volume set as 16 x 4 GiB.
         const sizes = job.parts.map(item => item.total);
+        const known = sizes.reduce((sum, size) => sum + (size || 0), 0);
+        const unknown = sizes.filter(size => size == null).length;
         const largest = Math.max(0, ...sizes.filter(size => size != null));
-        job.total = sizes.every(size => size != null) ? sizes.reduce((sum, size) => sum+size, 0)
-          : sizes.some(size => size != null) ? sizes.reduce((sum, size) => sum + (size ?? largest), 0)
-          : job.release.sizeBytes || null;
+        job.total = sizes.every(size => size != null) ? known
+          : job.release.sizeBytes || (known || largest ? known + largest * unknown : null);
         job.received = progress.received || 0; job.connections = progress.connections || 0;
         job.bytesPerSecond = progress.bytesPerSecond || 0;
         if (++ticks % 20 === 0) {
@@ -920,8 +992,8 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     });
     if (short) throw new Error(`Part ${short.number} of ${job.parts.length} is incomplete. Resume to fetch it again.`);
     await extract(job, job.parts.map(part => part.destination));
+    if (job.state === 'installer-required') await publishPackage(job);
     notifications.show(t('downloads.notice.complete'), job.title);
-    if (job.state === 'installer-required' && canInstall()) await install(job);
   }
 
   // Whether the bytes a stopped job wrote are gone from its drive, deleted outside the app.
@@ -931,8 +1003,10 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     return job.written > 0 && !kept(job.downloadDestination || job.artifact.destination);
   }
 
-  // The downloads on `root` that write without the user acting first: waiting, running or paused. A
-  // failed job, or one waiting for a browser, holds nothing until it is retried, and the retry checks
+  // The downloads on `root` that write without the user acting first: queued or running. A paused
+  // job holds nothing: it may never resume, and resuming re-checks the space before every volume.
+  // Three paused games used to reserve their full download plus extraction and refuse a game that fit.
+  // A failed job, or one waiting for a browser, holds nothing until it is retried, and the retry checks
   // the space again. Neither does a stopped job whose partial was deleted outside the app, since only
   // a restart downloads it again: its row says so.
   function holding(root) {
@@ -940,7 +1014,7 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     const unmarked = lost.filter(job => job.error !== DELETED);
     for (const job of unmarked) job.error = DELETED;
     if (unmarked.length) change();
-    return jobs.filter(job => job.root === root && (BUSY.includes(job.state) || job.state === 'paused') && !lost.includes(job));
+    return jobs.filter(job => job.root === root && BUSY.includes(job.state) && !lost.includes(job));
   }
 
   function pump(first) {
@@ -1275,6 +1349,13 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
   return {
     snapshot,
     subscribe(listener) { listeners.add(listener); listener(snapshot()); return () => listeners.delete(listener); },
+    /** Packages extracted by an older build: move them to homebrew, finish the job, drop the volumes. */
+    async settlePackages() {
+      for (const job of jobs.filter(item => item.state === 'installer-required' && item.packages?.length)) {
+        try { await publishPackage(job); }
+        catch (error) { console.log(`[download-queue] ${job.id} not settled: ${error.message}`); }
+      }
+    },
     /** `alternatives`: other sources of the game, best first, tried in order if this one can't start.
      * `force`: the person saw the space warning and chose to continue — the shortfall checks stand down
      * for this job, and the extraction's own failure (surfaced to the row) is the backstop. */
@@ -1332,7 +1413,8 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     /** Installs a downloaded PKG again, after the console refused it or the app closed while installing. */
     install(id) {
       const job = find(id);
-      if (job.state !== 'installer-required' || !canInstall()) return;
+      const ready = job.state === 'installer-required' || (job.state === 'downloaded' && job.packages?.length);
+      if (!ready || !canInstall()) return;
       job.install = true; job.state = 'queued'; job.error = ''; change(); pump();
     },
     get installs() { return canInstall(); },

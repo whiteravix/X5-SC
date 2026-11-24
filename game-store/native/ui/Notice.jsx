@@ -18,38 +18,55 @@ const FA = {writingDirection: 'rtl', textAlign: 'right'};
  * own language is. The box hugs its content: no line is given a width to overflow, because a Text
  * never wraps — every line in NOTICE is already short.
  */
-export function Notice({onContinue}) {
+export function Notice({onContinue, notice}) {
   const t = useT();
+  // A notice from the host (notices.json) replaces the built-in text; the box only ever shows one.
+  const remote = notice && Array.isArray(notice.en) && notice.en.length > 0 ? notice : null;
   return (
     <FocusScope trap autoFocus onBack={() => true} onAction={() => true}>
       <View className="absolute inset-0 z-50 items-center justify-center bg-canvas/95 px-12">
         <View className="gap-3 rounded-2xl border border-line bg-surface px-10 py-7">
-          <View className="flex-row items-center gap-3">
-            <Icon name="alert" size={22} color="#f0b429" />
+          {remote ? (
             <View className="gap-1">
-              {NOTICE.warning.en.map(line => (
-                <Text key={line} style={EN} className="font-sans text-[15px] font-semibold text-fg">{line}</Text>
+              {remote.en.map(line => (
+                <Text key={line} style={EN} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
+              ))}
+              {(remote.fa ?? []).map(line => (
+                <Text key={line} style={FA} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
               ))}
             </View>
-          </View>
-          <View className="gap-1">
-            {NOTICE.warning.fa.map(line => (
-              <Text key={line} style={FA} className="font-sans text-[14px] leading-6 text-muted">{line}</Text>
-            ))}
-          </View>
-          <View className="h-px bg-line" />
-          <View className="gap-1">
-            {NOTICE.body.en.map(line => (
-              <Text key={line} style={EN} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
-            ))}
-          </View>
-          <View className="gap-1">
-            {NOTICE.body.fa.map(line => (
-              <Text key={line} style={FA} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
-            ))}
-          </View>
+          ) : (
+            <>
+              <View className="flex-row items-center gap-3">
+                <Icon name="alert" size={22} color="#f0b429" />
+                <View className="gap-1">
+                  {NOTICE.warning.en.map(line => (
+                    <Text key={line} style={EN} className="font-sans text-[15px] font-semibold text-fg">{line}</Text>
+                  ))}
+                </View>
+              </View>
+              <View className="gap-1">
+                {NOTICE.warning.fa.map(line => (
+                  <Text key={line} style={FA} className="font-sans text-[14px] leading-6 text-muted">{line}</Text>
+                ))}
+              </View>
+              <View className="h-px bg-line" />
+              <View className="gap-1">
+                {NOTICE.body.en.map(line => (
+                  <Text key={line} style={EN} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
+                ))}
+              </View>
+              <View className="gap-1">
+                {NOTICE.body.fa.map(line => (
+                  <Text key={line} style={FA} className="font-sans text-[16px] leading-6 text-fg">{line}</Text>
+                ))}
+              </View>
+            </>
+          )}
           <View className="mt-1 flex-row items-center justify-end gap-6">
-            <Text style={FA} className="font-sans text-sm text-muted">{`${NOTICE.linkFa}: ${NOTICE.link}`}</Text>
+            <Text style={FA} className="font-sans text-sm text-muted">
+              {remote ? (remote.link || '') : `${NOTICE.linkFa}: ${NOTICE.link}`}
+            </Text>
             <Button variant="primary" size="lg" label={t('notice.continue')} autoFocus onPress={onContinue} />
           </View>
         </View>

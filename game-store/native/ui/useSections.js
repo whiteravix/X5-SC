@@ -9,13 +9,13 @@ import {useQueryActive, useStoreActions, useStoreState} from '../state/store.jsx
 
 const KEYS = {search: 'nav:search', discover: 'nav:discover', catalog: 'nav:browse', top: 'nav:top',
   new: 'nav:new', favorites: 'nav:favorites', downloads: 'nav:downloads', files: 'nav:files',
-  settings: 'nav:settings'};
+  apps: 'nav:apps', settings: 'nav:settings'};
 // Sections that are their own screen rather than a view of the library.
-const SCREENS = ['search', 'downloads', 'files', 'settings'];
+const SCREENS = ['search', 'downloads', 'files', 'apps', 'settings'];
 // L1/R1 order, as laid out in the bar. Browse is a genre menu rather than a tab ("All games" is
 // Discover's view), so the shoulders skip it. Language ends the row, so R1 from Settings reaches it
 // instead of stopping at the edge of the bar.
-const TABS = ['search', 'discover', 'new', 'favorites', 'downloads', 'files', 'settings', 'language'];
+const TABS = ['search', 'discover', 'new', 'apps', 'favorites', 'downloads', 'files', 'settings', 'language'];
 
 /** Shows the library with `filters` and `sort` and no query, back home, focusing `target`. */
 export function useShowLibrary() {
@@ -65,6 +65,7 @@ export function useSections() {
     favorites: () => show({...NO_FILTERS, wishlist: true}, 'relevance'),
     downloads: () => topName.current !== 'downloads' && nav.push({name: 'downloads'}, 'nav:downloads'),
     files: () => topName.current !== 'files' && nav.push({name: 'files'}, 'nav:files'),
+    apps: () => topName.current !== 'apps' && nav.push({name: 'apps'}, 'nav:apps'),
     settings: () => topName.current !== 'settings' && nav.push({name: 'settings'}, 'nav:settings'),
     // The language buttons stay in the bar on every screen, so a step onto them only moves focus;
     // switching the language is theirs to do, with Cross.

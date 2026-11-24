@@ -5,6 +5,7 @@ import {memo, useEffect, useState} from 'react';
 import {View, Text} from '@ps5-react/core';
 import {useT} from '../i18n/index.js';
 import {fetchStats} from '../state/presence.js';
+import {webAddress} from '../state/web-payload.js';
 import {ButtonHints} from './ButtonHints.jsx';
 
 /** The hints most screens share, for `useHints` lists; labels are message keys. */
@@ -54,6 +55,21 @@ function Presence() {
   );
 }
 
+// The console's LAN address for the web UI, beside the counter; empty until the payload answers.
+function WebAddress() {
+  const [address, setAddress] = useState(webAddress());
+  useEffect(() => {
+    if (address) return undefined;
+    const timer = setInterval(() => {
+      const next = webAddress();
+      if (next) setAddress(next);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [address]);
+  if (!address) return null;
+  return <Text className="font-sans text-sm text-subtle">{address}</Text>;
+}
+
 // Outside React state, so registering re-renders only the legend.
 const registered = [];
 const listeners = new Set();
@@ -91,7 +107,12 @@ export function Legend({screen}) {
   if (!HINTS[screen]) return null;
   return (
     <View className="absolute inset-x-0 bottom-0 flex-row items-center justify-between">
-      <View className="min-w-0 flex-1 px-8"><Presence /></View>
+      {/* The counter's slot is fixed so the address never pushes it aside when the two arrive at
+          different times. */}
+      <View className="min-w-0 flex-1 flex-row items-center gap-4 px-8">
+        <View className="w-[260px]"><Presence /></View>
+        <WebAddress />
+      </View>
       <Hints hints={hints ?? HINTS[screen]} />
     </View>
   );

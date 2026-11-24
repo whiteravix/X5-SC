@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XG5</title>
+<style>
+  :root { --bg:#000; --card:#141416; --line:#2a2a2f; --fg:#f2f2f5; --muted:#8b8b96; --accent:#5b9cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; display:flex; gap:16px; align-items:center; padding:14px 24px;
+    background:rgba(0,0,0,.92); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:19px; letter-spacing:-.02em; }
+  header input { flex:1; max-width:520px; margin-left:auto; padding:9px 12px; border-radius:8px;
+    border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
+  main { padding:22px 24px 60px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden;
+    cursor:pointer; }
+  .card img { width:100%; aspect-ratio:3/4; object-fit:cover; display:block; background:#1c1c20; }
+  .card div { padding:8px 10px; }
+  .card .t { font-size:13px; font-weight:600; display:-webkit-box; -webkit-line-clamp:2;
+    -webkit-box-orient:vertical; overflow:hidden; }
+  .card .p { color:var(--muted); font-size:11px; margin-top:2px; }
+  .hero { position:relative; border-radius:12px; overflow:hidden; margin-bottom:22px; background:#101014; }
+  .hero img.big { width:100%; max-height:420px; object-fit:cover; display:block; opacity:.85; }
+  .hero .body { position:absolute; inset:auto 0 0 0; padding:18px 22px;
+    background:linear-gradient(to top, rgba(0,0,0,.92), transparent); }
+  .hero h2 { margin:0 0 4px; font-size:26px; }
+  .meta { color:var(--muted); font-size:13px; }
+  .about { max-width:900px; color:#d7d7de; margin:14px 0 22px; }
+  h3 { font-size:15px; margin:22px 0 10px; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+  .rel { display:flex; flex-wrap:wrap; gap:10px; }
+  .rel a { display:block; padding:10px 12px; border:1px solid var(--line); border-radius:8px;
+    background:var(--card); color:var(--fg); text-decoration:none; min-width:220px; }
+  .rel a:hover { border-color:var(--accent); }
+  .rel .l { font-size:13px; font-weight:600; }
+  .rel .d { font-size:12px; color:var(--muted); margin-top:2px; }
+  .shots { display:flex; gap:10px; flex-wrap:wrap; }
+  .shots img { width:220px; border-radius:8px; border:1px solid var(--line); }
+  .back { background:none; border:1px solid var(--line); color:var(--fg); border-radius:8px;
+    padding:7px 12px; cursor:pointer; font:inherit; }
+  .empty { color:var(--muted); padding:40px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>XG5</h1>
+  <input id="q" placeholder="Search games…" autocomplete="off">
+</header>
+<main id="app"><p class="empty">Loading…</p></main>
+<script>
+const PN = 4;
+const partOf = id => { let h = 2166136261;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  return (h >>> 0) % PN; };
+const fmt = bytes => {
+  if (!bytes) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let n = bytes, i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toFixed(n < 10 ? 1 : 0) + ' ' + units[i];
+};
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const app = document.getElementById('app');
+const q = document.getElementById('q');
+let games = [];
+const parts = new Map();
+let current = null;
+let query = '';
+
+async function part(n) {
+  if (!parts.has(n)) parts.set(n, fetch('/api/part-' + n).then(r => r.ok ? r.json() : {}).catch(() => ({})));
+  return parts.get(n);
+}
+function filtered() {
+  const needle = query.trim().toLowerCase();
+  return needle ? games.filter(g => (g.title || '').toLowerCase().includes(needle)) : games;
+}
+function card(game) {
+  const cover = game.art && game.art.cover ? game.art.cover : '';
+  return '<div class="card" data-id="' + esc(game.id) + '">' +
+    (cover ? '<img loading="lazy" src="' + esc(cover) + '" alt="">' : '') +
+    '<div><div class="t">' + esc(game.title) + '</div>' +
+    '<div class="p">' + esc((game.platform || '').toUpperCase()) + (game.year ? ' · ' + game.year : '') + '</div></div></div>';
+}
+function renderGrid() {
+  current = null;
+  const list = filtered();
+  app.innerHTML = list.length
+    ? '<div class="grid">' + list.map(card).join('') + '</div>'
+    : '<p class="empty">No games match.</p>';
+}
+async function openGame(id) {
+  const game = games.find(g => g.id === id);
+  if (!game) return;
+  current = id;
+  const bundle = (await part(partOf(id)))[id] || { releases: [], page: {} };
+  const page = bundle.page || {};
+  const about = (page.about || []).join('\n\n');
+  const releases = (bundle.releases || []).filter(r => r && r.url);
+  const shots = (page.shots || []).slice(0, 6);
+  const hero = (game.art && (game.art.hero || game.art.cover)) || '';
+  app.innerHTML =
+    '<button class="back" id="back">← Back</button>' +
+    '<div class="hero">' + (hero ? '<img class="big" src="' + esc(hero) + '" alt="">' : '') +
+    '<div class="body"><h2>' + esc(game.title) + '</h2>' +
+    '<div class="meta">' + esc([game.developer, (game.genres || []).join(', '), game.year].filter(Boolean).join(' · ')) + '</div></div></div>' +
+    (about ? '<p class="about">' + esc(about) + '</p>' : '') +
+    '<h3>Links (' + releases.length + ')</h3><div class="rel">' +
+    (releases.length ? releases.map(r => {
+      const bits = [r.provider, r.version ? 'v' + r.version : '', fmt(r.setBytes || r.sizeBytes)].filter(Boolean);
+      return '<a target="_blank" rel="noreferrer" href="' + esc(r.url) + '"><div class="l">' + esc(r.label || r.filename || 'Download') +
+        '</div><div class="d">' + esc(bits.join(' · ')) + '</div></a>';
+    }).join('') : '<p class="empty">No links for this game.</p>') +
+    '</div>' +
+    (shots.length ? '<h3>Screenshots</h3><div class="shots">' +
+      shots.map(s => '<img loading="lazy" src="' + esc(s.url || s) + '" alt="">').join('') + '</div>' : '');
+  document.getElementById('back').onclick = () => { location.hash = ''; renderGrid(); };
+}
+function route() {
+  const m = /^#\/game\/(.+)$/.exec(location.hash);
+  if (m) openGame(decodeURIComponent(m[1])); else renderGrid();
+}
+app.addEventListener('click', event => {
+  const cardEl = event.target.closest('.card');
+  if (cardEl) location.hash = '#/game/' + encodeURIComponent(cardEl.dataset.id);
+});
+q.addEventListener('input', () => {
+  query = q.value;
+  if (!current) renderGrid();
+});
+window.addEventListener('hashchange', route);
+
+fetch('/api/games').then(r => r.json()).then(list => {
+  games = Array.isArray(list) ? list : [];
+  route();
+}).catch(() => { app.innerHTML = '<p class="empty">Catalogue not ready on the console yet.</p>'; });
+</script>
+</body>
+</html>

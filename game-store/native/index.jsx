@@ -3,13 +3,15 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 import {useCallback, useEffect, useState} from 'react';
 import {AppRegistry, DeviceInfo, View, Text, FocusScope} from '@ps5-react/core';
-import {LocaleProvider, useLocale, useT} from './i18n/index.js';
+import {LocaleProvider, applyRemoteStrings, useLocale, useT} from './i18n/index.js';
+import {AppsScreen} from './apps/AppsScreen.jsx';
+import {appGame, apps} from './state/apps.js';
 import {BrowsePage} from './browse/BrowsePage.jsx';
 import {DownloadsScreen} from './downloads/DownloadsScreen.jsx';
 import {FilesScreen} from './files/FilesScreen.jsx';
 import {GameScreen} from './game/index.jsx';
 import {SearchScreen} from './search/index.jsx';
-import {getGame, loadRemoteCatalog, warmCovers} from './state/catalog.js';
+import {activeNotice, getGame, loadRemoteCatalog, loadRemoteConfig, prefetchCatalogBundle, setNoticeVersion} from './state/catalog.js';
 import {migrate} from './state/migrate.js';
 import {startPresence} from './state/presence.js';
 import {startScheduler} from './state/scheduler.js';
@@ -17,6 +19,7 @@ import {downloadQueue} from './state/downloads.js';
 import {applySpeedLimit} from './state/speed-limit.js';
 import {NavProvider, useIsImmersive, useNavActions, useNavState} from './state/nav.jsx';
 import {StoreFreeze, StoreProvider} from './state/store.jsx';
+import {startWebPayload} from './state/web-payload.js';
 import {Button} from './ui/Button.jsx';
 import {Header} from './ui/Header.jsx';
 import {SettingsScreen} from './ui/SettingsScreen.jsx';
@@ -32,11 +35,16 @@ import {VERSION} from './version.js';
 console.log(`[startup] XG5 ${VERSION}`);
 
 function Screen({screen}) {
-  const {openGame, pop} = useNavActions();
+  const {openGame, pop, push} = useNavActions();
   const openCard = game => openGame(game.id, `card:${game.id}`);
   if (screen.name === 'game') return <GameScreen game={getGame(screen.id)} download={screen.download} onBack={pop} onOpenGame={openCard} />;
   if (screen.name === 'downloads') return <DownloadsScreen onBack={pop} onOpenGame={openGame} />;
   if (screen.name === 'files') return <FilesScreen onBack={pop} />;
+  if (screen.name === 'apps') {
+    const app = screen.id ? apps().find(item => item.id === screen.id) : null;
+    if (app) return <GameScreen game={appGame(app)} download={screen.download} onBack={pop} onOpenGame={openCard} />;
+    return <AppsScreen onOpen={item => push({name: 'apps', id: item.id}, `apps:${item.id}`)} />;
+  }
   if (screen.name === 'settings') return <SettingsScreen onBack={pop} />;
   return <SearchScreen onBack={pop} onOpenGame={openCard} />;
 }
@@ -56,9 +64,6 @@ function BrowseLayer({shown}) {
     </View>
   );
 }
-
-// Warming waits for the first screen's own images to be requested; it yields to every load anyway.
-const WARM_DELAY_MS = 3000;
 
 // The library could not load: the whole app is its catalog, so there is nothing to show. The retry
 // refetches the catalog without a relaunch.
@@ -85,6 +90,7 @@ function App() {
   useEffect(() => { applySpeedLimit(); }, []);
   const [loaded, setLoaded] = useState(null);
   const [noticed, setNoticed] = useState(false);
+  const [notice, setNotice] = useState(null);
   const {top} = useNavState();
   const onBrowse = top.name === 'browse';
   const key = top.name === 'game' ? `game:${top.id}` : top.name;
@@ -106,15 +112,27 @@ function App() {
         console.log(`[boot] ${VERSION} model=${info.model || 'unknown'} firmware=${info.firmware || 'unknown'} `
           + `language=${info.language || 'unknown'} free=${info.freeMemory ?? 'unknown'}`);
       } catch (error) { console.log(`[boot] ${VERSION} device info unavailable: ${error.message}`); }
+      // The catalog first, alone: it is what the store cannot open without, and its two files share
+      // the engine's request queue. The text overrides and the notice follow it — they change
+      // labels, not whether the store can open — and presence waits until both are done.
+      setNoticeVersion(VERSION);
       loadRemoteCatalog().then(ok => {
         if (!cancelled) setLoaded(ok);
         console.log(ok ? '[catalog] ready' : '[catalog] unavailable; retry offered');
-      });
-      startPresence();
+      }).catch(error => console.log(`[catalog] failed: ${error.message}`)).then(() => {
+        if (cancelled) return;
+        return loadRemoteConfig().then(config => {
+          if (cancelled) return;
+          applyRemoteStrings(config.strings);
+          setNotice(activeNotice());
+          console.log('[config] ready');
+        }).catch(error => console.log(`[config] unavailable: ${error.message}`));
+      }).then(() => { if (!cancelled) startPresence(); });
       // The queue failing to build must not take the launch down; the panel shows the reason instead.
       try {
         const queue = downloadQueue();
         console.log(`[downloads] queue ready with ${queue.snapshot().length} jobs`);
+        void queue.settlePackages?.();
         startScheduler(queue);
       } catch (error) { console.log(`[scheduler] not started: ${error.message}`); }
     }, 500);
@@ -124,16 +142,24 @@ function App() {
     setLoaded(null);
     loadRemoteCatalog().then(ok => setLoaded(ok));
   }, []);
+  // The merged catalogue downloads once per version, long after the first screen: its parts make
+  // every game page local, but the store must open before they compete for the request queue.
   useEffect(() => {
     if (loaded !== true) return undefined;
-    const id = setTimeout(warmCovers, WARM_DELAY_MS);
+    const id = setTimeout(() => { prefetchCatalogBundle().catch(() => {}); }, 12000);
+    return () => clearTimeout(id);
+  }, [loaded]);
+  // The web payload starts once the store has opened; it serves the console's LAN address.
+  useEffect(() => {
+    if (loaded !== true) return undefined;
+    const id = setTimeout(() => { startWebPayload().catch(() => {}); }, 5000);
     return () => clearTimeout(id);
   }, [loaded]);
   if (!noticed) {
     // The notice comes before the store: it says who the project is.
     return (
       <View className="w-screen h-screen bg-canvas">
-        <Notice onContinue={() => setNoticed(true)} />
+        <Notice notice={notice} onContinue={() => setNoticed(true)} />
       </View>
     );
   }

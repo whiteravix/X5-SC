@@ -115,6 +115,7 @@
   "downloads.action.continueOnPage": "ادامه در صفحهٔ بازی",
   "downloads.action.gamePage": "صفحهٔ بازی",
   "downloads.action.install": "نصب",
+  "downloads.action.installPkg": "نصب PKG",
   "downloads.action.pause": "مکث",
   "downloads.action.pausing": "در حال مکث",
   "downloads.action.restart": "شروع دوباره",
@@ -136,6 +137,7 @@
   "downloads.notice.failed": "دانلود ناموفق بود",
   "downloads.notice.installed": "بازی نصب شد",
   "downloads.packagesExtracted": "بسته‌ها در {path} استخراج شدند. نصب‌کنندهٔ PKG لازم است.",
+  "downloads.pkgReady": "فایل PKG در {path} آماده است؛ هر وقت خواستید نصبش کنید.",
   "downloads.panel.activity": "فعالیت",
   "downloads.panel.average": "میانگین",
   "downloads.panel.awake": "کنسول تا پایان دانلودها بیدار می‌ماند.",
@@ -476,5 +478,15 @@
   "downloadSheet.scrollHint": "برای لینک‌ها به پایین اسکرول کنید",
   "settings.background": "دانلودهای پس‌زمینه",
   "settings.backgroundDetail": "دانلودها در پس‌زمینه ادامه پیدا می‌کنند؛ بستن برنامه یا بازی کردن آن‌ها را قطع نمی‌کند.",
-  "downloadSheet.oneAtATime": "اگر حافظه زیادی ندارید فایل base و update رو با هم دانلود نکنید. تکی دانلود و نصب شود."
+  "downloadSheet.oneAtATime": "اگر حافظه زیادی ندارید فایل base و update رو با هم دانلود نکنید. تکی دانلود و نصب شود.",
+  "nav.apps": "برنامه‌ها",
+  "apps.title": "برنامه‌ها",
+  "apps.download": "دانلود آخرین نسخه",
+  "apps.page": "صفحه پروژه",
+  "apps.loading": "در حال بارگذاری…",
+  "apps.failed": "برنامه‌ها بارگذاری نشد.",
+  "apps.empty": "برنامه‌ای نیست.",
+  "apps.latestHint": "آخرین نسخه پروژه از گیت‌هاب دانلود می‌شود.",
+  "apps.openFailed": "مرورگر باز نشد.",
+  "downloads.pkgNotValid": "بسته سالم نیست؛ فایل را دوباره دانلود یا استخراج کنید."
 }

@@ -21,6 +21,15 @@ const STATS = '/api/stats';
 const SETTINGS = 'settings.json';
 const INTERVAL_MS = 10 * 60 * 1000;
 
+// The presence host is optional. When it refuses connections, each request occupies one of the
+// engine's eight request slots until its retries give up; a game page that asks for its install
+// count could stack several of those and leave the catalog, the links and the download without a
+// slot. One failure pauses presence for ten minutes.
+const DEAD_MS = 10 * 60 * 1000;
+let deadUntil = 0;
+const reachable = () => Date.now() >= deadUntil;
+const unreachable = () => { deadUntil = Date.now() + DEAD_MS; };
+
 // One random id per install, in the app's own settings: the "already used" count is installs, not
 // launches. Nothing about the console travels — just this number, the app version and the time.
 let installId;
@@ -40,20 +49,22 @@ const identity = () => {
 
 const ping = async () => {
   const id = identity();
-  if (!id) return;
+  if (!id || !reachable()) return;
   try {
     await Http.request(`${ENDPOINT}${PING}?id=${id}&v=${encodeURIComponent(VERSION)}`, {maxBytes: 64});
-  } catch {}
+  } catch { unreachable(); }
 };
 
 // The share of stores seen in the last ten minutes, and the all-time users; for the bottom bar.
 export const fetchStats = async () => {
+  if (!reachable()) return null;
   try {
     const response = await Http.request(`${ENDPOINT}${STATS}`, {maxBytes: 256});
     if (!response.ok) return null;
     const stats = await response.json();
     return {online: Number(stats.online) || 0, total: Number(stats.total) || 0};
   } catch {
+    unreachable();
     return null;
   }
 };
@@ -62,18 +73,19 @@ export const fetchStats = async () => {
 // server keeps it to one per console — and a game page reads its number back.
 export const reportInstall = async gameId => {
   const id = identity();
-  if (!id || !/^[A-Z0-9]{9}$/.test(gameId ?? '')) return;
-  try { await Http.request(`${ENDPOINT}/api/downloaded?id=${gameId}&u=${id}`, {maxBytes: 8}); } catch {}
+  if (!id || !/^[A-Z0-9]{9}$/.test(gameId ?? '') || !reachable()) return;
+  try { await Http.request(`${ENDPOINT}/api/downloaded?id=${gameId}&u=${id}`, {maxBytes: 8}); } catch { unreachable(); }
 };
 
 export const fetchInstalls = async gameId => {
-  if (!/^[A-Z0-9]{9}$/.test(gameId ?? '')) return null;
+  if (!/^[A-Z0-9]{9}$/.test(gameId ?? '') || !reachable()) return null;
   try {
     const response = await Http.request(`${ENDPOINT}/api/game?id=${gameId}`, {maxBytes: 64});
     if (!response.ok) return null;
     const stats = await response.json();
     return Number(stats.total) || 0;
   } catch {
+    unreachable();
     return null;
   }
 };

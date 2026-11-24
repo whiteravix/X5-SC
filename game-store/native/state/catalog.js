@@ -5,6 +5,30 @@ import {FileSystem, Http, Image} from '@ps5-react/core';
 import {formatDate as dateIn, formatNumber, t} from '../i18n/core.js';
 import {createPageCache} from './page-cache.js';
 import {createReleaseCache} from './release-cache.js';
+import {PART_COUNT, partFile, partOf} from './catalog-parts.js';
+import {STATE_DIR} from './paths.js';
+
+// The merged catalogue's four parts, kept on disk after the first background download. A page reads
+// its game's part synchronously from disk, so opening a game costs no request at all.
+const BUNDLE_DIR = `${STATE_DIR}/catalog`;
+const bundled = new Map();
+function bundledPart(number) {
+  if (bundled.has(number)) return bundled.get(number);
+  let value = null;
+  try { value = JSON.parse(FileSystem.readFile(`${BUNDLE_DIR}/${partFile(number)}`)); } catch { value = null; }
+  bundled.set(number, value);
+  return value;
+}
+/** The bundled `releases`/`page` of a game, or null when that part has not been downloaded. */
+function bundledData(path) {
+  const match = /^data\/(releases|pages)\/(.+)\.json$/i.exec(path);
+  if (!match) return null;
+  let id;
+  try { id = decodeURIComponent(match[2]); } catch { return null; }
+  const entry = bundledPart(partOf(id))?.[id];
+  const value = match[1] === 'releases' ? entry?.releases : entry?.page;
+  return Array.isArray(value) || (value && typeof value === 'object') ? value : null;
+}
 
 export {formatBytes, formatSize} from './size.js';
 
@@ -13,8 +37,9 @@ export {formatBytes, formatSize} from './size.js';
 const COVER_WIDTH = 440;
 const coverSize = url => url.startsWith('https://image.api.playstation.com/') ? url.replace(/([?&]w=)\d+/, `$1${COVER_WIDTH}`) : url;
 
-const releaseCache = createReleaseCache(path => remoteMemory.get(path) ?? FileSystem.readFile(`/app0/${path}`));
-const pageCache = createPageCache(path => remoteMemory.get(path) ?? FileSystem.readFile(`/app0/${path}`));
+const readData = path => bundledData(path) ?? remoteMemory.get(path) ?? FileSystem.readFile(`/app0/${path}`);
+const releaseCache = createReleaseCache(readData);
+const pageCache = createPageCache(readData);
 const NO_PAGE = {about: [], shots: [], summary: ''};
 
 // The catalog comes from a static host (GitHub Pages, Vercel, any JSON endpoint), so new entries,
@@ -33,13 +58,90 @@ const remoteMemory = new Map();
 const isGameList = value => Array.isArray(value)
   && value.every(game => game && typeof game.id === 'string' && typeof game.title === 'string');
 
+// The owner edits these on the host; none is required for the app to work. config.json holds text
+// overrides, notices.json the popups to show, edits.json per-game fixes applied over the catalog
+// (a cover or a description changes without regenerating games.json).
+let remoteConfig = {strings: {}, notices: []};
+const edits = new Map();
+
+export const remoteConfigNow = () => remoteConfig;
+
+export async function loadRemoteConfig() {
+  const [config, notices, patches] = await Promise.all([
+    fetchRemote('config.json', value => value && typeof value === 'object' && !Array.isArray(value)),
+    fetchRemote('notices.json', value => Array.isArray(value)),
+    fetchRemote('edits.json', value => value && typeof value === 'object' && !Array.isArray(value)),
+  ]);
+  remoteConfig = {
+    strings: config && config.strings && typeof config.strings === 'object' ? config.strings : {},
+    notices: notices || [],
+  };
+  if (patches) for (const [id, patch] of Object.entries(patches)) {
+    if (patch && typeof patch === 'object') edits.set(id, patch);
+  }
+  return remoteConfig;
+}
+
+const PAGE_FILE = /^data\/pages\/(.+)\.json$/;
+const patchedPage = (name, value) => {
+  const match = PAGE_FILE.exec(name);
+  const patch = match && edits.get(decodeURIComponent(match[1]))?.page;
+  return patch && typeof patch === 'object' ? {...value, ...patch} : value;
+};
+
+const patchedGame = game => {
+  const patch = edits.get(game.id);
+  if (!patch) return game;
+  return {
+    ...game,
+    title: typeof patch.title === 'string' ? patch.title : game.title,
+    art: {...game.art, ...(patch.art && typeof patch.art === 'object' ? patch.art : {})},
+  };
+};
+
+let appVersion = '0.0.0';
+export const setNoticeVersion = version => { appVersion = version; };
+
+const compareVersion = (a, b) => {
+  const left = String(a).split('.').map(Number);
+  const right = String(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const diff = (left[i] || 0) - (right[i] || 0);
+    if (diff) return diff;
+  }
+  return 0;
+};
+
+// The first notice that is enabled, unexpired, and meant for this version. None means the app shows
+// the built-in project notice, exactly as before.
+// QuickJS here has Date.now() only, no Date objects: today is formatted from the epoch count.
+const isoDate = ms => {
+  const z = Math.floor(ms / 86400000) + 719468;
+  const era = Math.floor(z / 146097);
+  const doe = z - era * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const month = mp + (mp < 10 ? 3 : -9);
+  return `${yoe + era * 400 + (month <= 2 ? 1 : 0)}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+export function activeNotice(now = Date.now()) {
+  const date = isoDate(now);
+  return remoteConfig.notices.find(notice => notice && notice.id && Array.isArray(notice.en)
+    && notice.en.length > 0 && notice.enabled !== false
+    && (!notice.expires || notice.expires >= date)
+    && (!notice.minVersion || compareVersion(appVersion, notice.minVersion) >= 0)) || null;
+}
+
 // A catalog card carries four URLs; games.json outgrew a short deadline on a slow link, so the
 // startup fetch gives it 40 s before offering Retry.
 const FETCH_TIMEOUT_MS = 40000;
 // The native transport refuses a 9th request while eight are in flight. A game's links and its page
 // text are two files, so up to three catalog reads share the transport: a game opens after one round
 // trip instead of two, and three still leave room under the cap for the rest of the app.
-const MAX_INFLIGHT = 3;
+const MAX_INFLIGHT = 2;
 let inflight = 0;
 const waiting = [];
 
@@ -55,6 +157,9 @@ function freeSlot() {
 }
 
 async function fetchRemote(name, validate) {
+  // A bundled game owns its releases and page: no request, even on the page that would warm it.
+  const bundledValue = bundledData(name);
+  if (bundledValue != null) return patchedPage(name, bundledValue);
   const cached = remoteMemory.get(name);
   if (cached != null) return JSON.parse(cached);
   await takeSlot();
@@ -62,26 +167,49 @@ async function fetchRemote(name, validate) {
 }
 
 async function fetchQueued(name, validate) {
-  let timer;
-  try {
-    // A stalled request must not hold the app on its startup frame: resolve with null after the
-    // deadline (the underlying task keeps going and its result is only ever read once it settles).
-    const request = Http.request(`${REMOTE_BASE}/${name}`, {maxBytes: MAX_CATALOG_BYTES});
-    const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), FETCH_TIMEOUT_MS); });
-    const response = await Promise.race([request, timeout]);
-    if (response == null) { console.error(`catalog: ${name} timed out`); return null; }
-    if (!response.ok) { console.error(`catalog: ${name} answered ${response.status}`); return null; }
-    const text = await response.text();
-    const parsed = JSON.parse(text);
-    if (!validate(parsed)) { console.error(`catalog: ${name} is not the expected shape`); return null; }
-    remoteMemory.set(name, text);
-    return parsed;
-  } catch (error) {
-    console.error(`catalog: ${name} failed: ${error && error.message ? error.message : error}`);
-    return null;
-  } finally {
-    clearTimeout(timer); // a settled fetch must not hold one of the engine's 64 timer slots for 40 s
+  // The host's function keeps an admin edit live without a deployment; the plain file is the site's
+  // own copy. Trying both means a blocked or broken function never keeps the catalog closed.
+  // The site's own copy is a CDN hit; the function costs a cold start. Only the files the panel
+  // edits most (the catalog itself, its config) go through the function first; a game's page and
+  // links read the static copy first, so opening a game is not slower than before.
+  const fresh = /^(games|features|config|notices|edits|apps)\.json$/.test(name);
+  const urls = fresh
+    ? [`${REMOTE_BASE}/api/read?path=${name}`, `${REMOTE_BASE}/${name}`]
+    : [`${REMOTE_BASE}/${name}`, `${REMOTE_BASE}/api/read?path=${name}`];
+  for (const url of urls) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let timer;
+      try {
+        // A stalled request must not hold the app on its startup frame: resolve with null after the
+        // deadline (the underlying task keeps going and its result is only ever read once it settles).
+        const request = Http.request(url, {maxBytes: MAX_CATALOG_BYTES});
+        const timeout = new Promise(resolve => { timer = setTimeout(() => resolve(null), FETCH_TIMEOUT_MS / urls.length); });
+        const response = await Promise.race([request, timeout]);
+        if (response == null) { console.error(`catalog: ${url} timed out`); break; }
+        if (!response.ok) { console.error(`catalog: ${url} answered ${response.status}`); break; }
+        const text = await response.text();
+        const parsed = JSON.parse(text);
+        if (!validate(parsed)) { console.error(`catalog: ${url} is not the expected shape`); break; }
+        const value = patchedPage(name, parsed);
+        remoteMemory.set(name, JSON.stringify(value));
+        return value;
+      } catch (error) {
+        const message = error && error.message ? error.message : String(error);
+        // The engine allows eight requests in flight; when the queue is full a retry beats a second
+        // URL, which only adds load. Image warming elsewhere in the app fills that queue.
+        if (message.includes('queue is full') && attempt < 2) {
+          await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+          continue;
+        }
+        console.error(`catalog: ${url} failed: ${message}`);
+        if (message.includes('queue is full')) return null;
+        break;
+      } finally {
+        clearTimeout(timer); // a settled fetch must not hold one of the engine's 64 timer slots
+      }
+    }
   }
+  return null;
 }
 
 // Each game's list is rewritten in place at load, so every importer of the data (search included)
@@ -183,9 +311,15 @@ function oneCardPerWork(entries) {
 export async function loadRemoteCatalog() {
   const remote = await fetchRemote('games.json', isGameList);
   if (!remote) return false;
-  ({games, twins} = oneCardPerWork(remote));
-  prepareEntries(remote);
-  indexEntries(remote, games);
+  const source = remote.map(patchedGame);
+  // What the web payload serves as /api/games; the game cards are not serialisable (prototypes).
+  try {
+    FileSystem.mkdir(`${STATE_DIR}/web`, {recursive: true});
+    FileSystem.writeFile(`${STATE_DIR}/web/games.json`, JSON.stringify(source));
+  } catch (error) { console.log(`[web] catalog not saved: ${error.message}`); }
+  ({games, twins} = oneCardPerWork(source));
+  prepareEntries(source);
+  indexEntries(source, games);
   genres = [...new Set(games.flatMap(game => game.genres))].sort();
   const remoteFeatures = await fetchRemote('features.json',
     value => Array.isArray(value) && value.every(item => typeof item === 'string'));
@@ -203,6 +337,56 @@ export async function reloadCatalog() {
   remoteMemory.delete('games.json');
   remoteMemory.delete('features.json');
   return loadRemoteCatalog();
+}
+
+// The version file names the catalogue this build of parts came from; a new one replaces all four.
+const BUNDLE_VERSION = `${BUNDLE_DIR}/version`;
+
+/**
+ * Downloads the catalogue's four derived shards in the background, once per version, and keeps
+ * them on disk: a page then reads its game's shard with no network. Parsing them one at a time is
+ * what fits the console's 256 MiB heap — the one 10 MiB file runs out of memory there. Failure is
+ * silent: every page still fetches its own two files as before.
+ */
+export async function prefetchCatalogBundle() {
+  let version = '';
+  try {
+    const response = await Http.request(`${REMOTE_BASE}/data/catalog-version.json`, {maxBytes: 4096});
+    if (!response.ok) return false;
+    version = (await response.json())?.version || '';
+  } catch { return false; }
+  if (!version) return false;
+  try { if (FileSystem.readFile(BUNDLE_VERSION) === version) return false; } catch { /* first run */ }
+  const texts = [];
+  for (let number = 0; number < PART_COUNT; number++) {
+    try {
+      const response = await Http.request(`${REMOTE_BASE}/data/catalog/${partFile(number)}`, {maxBytes: 4 * 1024 * 1024});
+      if (!response.ok) return false;
+      const text = await response.text();
+      if (text.length > 8 * 1024 * 1024) return false;
+      JSON.parse(text);
+      texts.push(text);
+    } catch (error) {
+      console.log(`catalog: shard ${number} not downloaded: ${error.message}`);
+      return false;
+    }
+  }
+  try {
+    FileSystem.mkdir(BUNDLE_DIR, {recursive: true});
+    texts.forEach((text, number) => {
+      const path = `${BUNDLE_DIR}/${partFile(number)}`;
+      FileSystem.writeFile(`${path}.tmp`, text);
+      FileSystem.rename(`${path}.tmp`, path);
+    });
+    FileSystem.writeFile(`${BUNDLE_VERSION}.tmp`, version);
+    FileSystem.rename(`${BUNDLE_VERSION}.tmp`, BUNDLE_VERSION);
+  } catch (error) {
+    console.log(`catalog: shards not saved: ${error.message}`);
+    return false;
+  }
+  bundled.clear();
+  console.log('catalog: shards cached');
+  return true;
 }
 
 /**

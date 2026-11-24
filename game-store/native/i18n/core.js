@@ -16,7 +16,11 @@ let english = null;
 let active = null;
 let locale = SOURCE_LOCALE;
 let compiled = new Map();
+// The host may override any message (config.json's `strings`), so a wording change never needs a
+// build. Applied on top of the shipped file, per locale.
+let overrides = {};
 const listeners = new Set();
+const merged = (code, catalog) => (overrides[code] ? {...catalog, ...overrides[code]} : catalog);
 
 /**
  * `read(code)` returns the parsed messages of one locale file. `source`, the English messages, makes
@@ -32,14 +36,26 @@ export function configure(read, source = null) {
 
 function messages(code) {
   try {
-    return load(code);
+    return merged(code, load(code));
   } catch (error) {
     console.log(`i18n: ${code} not loaded: ${error.message}`);
-    return {};
+    return merged(code, {});
   }
 }
 
-const source = () => (english ??= bundled ?? messages(SOURCE_LOCALE));
+const source = () => (english ??= merged(SOURCE_LOCALE, bundled ?? messages(SOURCE_LOCALE)));
+
+/**
+ * Replaces the remote overrides and re-renders every `useT` reader. Called once after config.json
+ * loads; an empty map restores the shipped strings.
+ */
+export function setOverrides(next) {
+  overrides = next && typeof next === 'object' ? next : {};
+  active = null;
+  english = null;
+  compiled = new Map();
+  for (const listener of listeners) listener(locale);
+}
 
 function entry(key) {
   if (compiled.has(key)) return compiled.get(key);

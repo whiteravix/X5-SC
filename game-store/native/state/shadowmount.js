@@ -5,22 +5,27 @@
 const TTL_MS = 30_000;
 
 /**
- * Whether ShadowMountPlus's local API answers, asked at most once per TTL so each screen entry
- * reuses a recent answer instead of probing again. Any HTTP reply counts, since only a running
- * ShadowMount listens there, even when it refuses the request. A failed request is not reused: one
- * that never got through (the native request queue full, the listener restarting after rest mode)
- * would otherwise say ShadowMount is off on every screen for the whole TTL.
+ * Whether ShadowMountPlus's local API answers, asked at most once per TTL, with at most one probe in
+ * flight. Any HTTP reply counts, since only a running ShadowMount listens there, even when it
+ * refuses the request. On a console without ShadowMount each dead attempt holds one of the engine's
+ * eight request slots until it gives up; without the shared promise and a failure that is reused for
+ * the TTL, every game page opened meanwhile started another one until the queue was full and the
+ * catalog, the link list and the download could not get a slot at all.
  */
 export function createShadowMountProbe({http, now}) {
   let checkedAt = -Infinity;
   let answer;
+  let pending;
   return () => {
-    if (now() - checkedAt < TTL_MS) return answer;
+    if (pending) return pending;
+    if (answer !== undefined && now() - checkedAt < TTL_MS) return answer;
     checkedAt = now();
-    answer = http.request('http://127.0.0.1:10101/api/v1/version', {
+    pending = http.request('http://127.0.0.1:10101/api/v1/version', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', maxBytes: 64*1024,
-    }).then(() => true, () => { checkedAt = -Infinity; return false; });
-    return answer;
+    }).then(() => true, () => false).then(value => {
+      answer = value; pending = undefined; return value;
+    });
+    return pending;
   };
 }
 

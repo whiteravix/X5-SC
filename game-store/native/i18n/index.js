@@ -4,13 +4,16 @@
 import {createContext, createElement, useContext, useEffect, useState} from 'react';
 import {DeviceInfo, FileSystem, Fonts} from '@ps5-react/core';
 import {loadList, saveList} from '../state/saved.js';
-import {configure, getLocale, setLocale, subscribe, t} from './core.js';
+import {configure, getLocale, setLocale, setOverrides, subscribe, t} from './core.js';
 import {SOURCE_LOCALE, isRTL, matchLocale} from './locales.js';
 import english from './locales/en.json';
 
 export {LOCALES} from './locales.js';
 export {SPAN_MAX, fitBytes} from './fit.js';
 export {formatDate, formatList, formatNumber, formatPercent, getLocale, isRightToLeft, t} from './core.js';
+
+/** Applies the host's message overrides (config.json `strings`); `{}` restores the shipped text. */
+export const applyRemoteStrings = strings => setOverrides(strings || {});
 
 // Locale files ship as app resources (app.json), read when a locale becomes active; only English and
 // the active one are ever in the heap. English is in the bundle as well: on a console where the app's

@@ -24,13 +24,17 @@ const ARM_MS = 3000;
 export const primaryKey = id => `downloads:${id}`;
 
 /** The row's main button: one focusable element in every state, so focus survives a pause. `label` is a message key. */
-function primary({state, error}, run, openGame) {
+function primary(job, run, openGame) {
+  const {state, error} = job;
   if (state === 'pausing') return {icon: 'pause', label: 'downloads.action.pausing', onPress: () => {}};
   if (BUSY.includes(state)) return {icon: 'pause', label: 'downloads.action.pause', onPress: () => run('pause')};
   if (['paused', 'failed'].includes(state) && STALE_PARTIAL.test(cause(error))) return {icon: 'download', label: 'downloads.action.restart', onPress: () => run('restart')};
   if (state === 'paused') return {icon: 'play', label: 'downloads.action.resume', onPress: () => run('resume')};
   if (state === 'failed') return {icon: 'download', label: 'downloads.action.retry', onPress: () => run('resume')};
   if (state === 'awaiting-browser') return {icon: 'play', label: 'downloads.action.continueOnPage', onPress: openGame};
+  // A finished PKG waits in homebrew for the person's install; an image asks ShadowMount to scan.
+  if (state === 'downloaded' && job.packages?.length)
+    return {icon: 'download', label: 'downloads.action.installPkg', onPress: () => run('install')};
   if (state === 'downloaded') return {icon: 'circleCheck', label: 'downloads.action.install', onPress: () => run('register')};
   return {icon: 'chevronRight', label: 'downloads.action.gamePage', onPress: openGame};
 }

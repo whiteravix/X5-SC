@@ -23,9 +23,24 @@ test('a recent answer is reused instead of probing again', async () => {
   assert.equal(f.calls.length, 2);
 });
 
-test('a refused connection reads as unreachable and is asked again on the next call', async () => {
+test('calls while a probe is running share it instead of starting another dead request', async () => {
+  let release;
+  const calls = [];
+  const http = {request(url) { calls.push(url); return new Promise(ok => { release = ok; }); }};
+  const probe = createShadowMountProbe({http, now: () => 0});
+  const first = probe(), second = probe(), third = probe();
+  release({ok: true});
+  assert.deepEqual(await Promise.all([first, second, third]), [true, true, true]);
+  assert.equal(calls.length, 1);
+});
+
+test('a refused connection reads as off and is not probed again within the TTL', async () => {
   const f = fixture(() => { throw new Error('Couldn\'t connect to server'); });
   assert.equal(await f.probe(), false);
+  f.advance(29_000);
+  assert.equal(await f.probe(), false);
+  assert.equal(f.calls.length, 1);
+  f.advance(1_000);
   assert.equal(await f.probe(), false);
   assert.equal(f.calls.length, 2);
 });

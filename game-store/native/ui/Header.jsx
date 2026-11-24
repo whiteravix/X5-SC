@@ -102,10 +102,14 @@ export function Header({children}) {
                 </View>
               </View>
             </View>
-            <View focusKey="nav:home" onPress={on.discover} nextFocusDown={down} className="mx-6 flex-row items-center gap-2 rounded px-2">
-              <FocusRing />
-              <Image source={storeLogo} resizeMode="contain" style={{height: 26, width: 98}} />
-              <Text className="font-sans text-[14px] text-subtle">{`v${VERSION}`}</Text>
+            <View className="mx-6 flex-row items-center gap-2">
+              <NavItem focusKey={keyOf('apps')} label={t('nav.apps')} current={section === 'apps'}
+                onPress={on.apps} onLayout={track('apps')} nextFocusDown={down} />
+              <View focusKey="nav:home" onPress={on.discover} nextFocusDown={down} className="flex-row items-center gap-2 rounded px-2">
+                <FocusRing />
+                <Image source={storeLogo} resizeMode="contain" style={{height: 26, width: 98}} />
+                <Text className="font-sans text-[14px] text-subtle">{`v${VERSION}`}</Text>
+              </View>
             </View>
             <View className="flex-1 flex-row items-center justify-between gap-4">
               <View className="flex-row items-center gap-1">

@@ -96,7 +96,9 @@ extern "C" {
 #include "quickjs.h"
 }
 
-constexpr std::size_t kMaxReadBytes = 8 * 1024 * 1024;
+// 32 MiB: a merged app catalogue (all games' releases and pages) is one file the app reads and
+// splits locally. It is still a bounded read, not an unbounded one.
+constexpr std::size_t kMaxReadBytes = 32 * 1024 * 1024;
 
 // Shared (host_api.cpp).
 void ps5_react_install_host_api(JSContext* ctx);

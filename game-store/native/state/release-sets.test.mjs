@@ -96,4 +96,10 @@ test("a set's size is the block's total, and its parts stay unmeasured", () => {
   assert.equal(set.parts.some(part => part.sources[0].sizeBytes), false);
   // A set whose parts do not all state the block total leaves its size unknown.
   assert.equal(releaseSets([sized(0, 1), source(1, 2)])[0].sizeBytes, null);
+  // Each file's own size, added together, wins over the block total.
+  const each = (index, number, size) => ({...source(index, number), sizeBytes: size, setBytes: 1000});
+  assert.equal(releaseSets([each(0, 1, 400), each(1, 2, 600)])[0].sizeBytes, 1000);
+  // A per-file sum that is far off the feed's total (a host reporting the merged file) is ignored.
+  const off = (index, number) => ({...source(index, number), sizeBytes: 4000, setBytes: 1000});
+  assert.equal(releaseSets([off(0, 1), off(1, 2)])[0].sizeBytes, 1000);
 });

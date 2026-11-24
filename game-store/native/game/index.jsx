@@ -63,6 +63,9 @@ export function GameScreen({game, download, onBack, onOpenGame}) {
   const [captureJob, setCaptureJob] = useState(null);
   const [toast, setToast] = useState(null);
   const [viewing, setViewing] = useState(null);
+  // The page's links matter more than its decoration: the hero and logo mount only once this page's
+  // releases are in (or the ceiling passes, so a dead host never leaves a bare page).
+  const [artReady, setArtReady] = useState(false);
   const [, setDataVersion] = useState(0);
   const {focusLater} = useNavActions();
   const Dialog = {download: DownloadSheet, options: OptionsSheet, confirm: ConfirmDialog}[dialog?.kind] ?? URLDialog;
@@ -74,10 +77,15 @@ export function GameScreen({game, download, onBack, onOpenGame}) {
   // they arrive, so the getters re-read (they serve the remote data from then on).
   useEffect(() => {
     let cancelled = false;
-    // The page offers every edition of the work, PS4 or PS5, so each one's releases load with it.
-    Promise.all([game.id, ...editionsOf(game).map(edition => edition.id)].map(warmGame))
-      .then(() => { if (!cancelled) setDataVersion(v => v + 1); });
-    return () => { cancelled = true; };
+    // An app from the Apps tab carries its own page and link; no catalog files to fetch.
+    if (game.app) { setArtReady(true); return undefined; }
+    // This page's links first: its own two files take the two queue slots, and the twin editions
+    // (PS4 or another region) follow. Each arrival re-renders, so the links never wait on a twin.
+    const bump = () => { if (!cancelled) setDataVersion(v => v + 1); };
+    void warmGame(game.id).then(() => { bump(); if (!cancelled) setArtReady(true); });
+    void Promise.all(editionsOf(game).filter(edition => edition.id !== game.id).map(edition => warmGame(edition.id))).then(bump);
+    const ceiling = setTimeout(() => { if (!cancelled) setArtReady(true); }, 2500);
+    return () => { cancelled = true; clearTimeout(ceiling); };
   }, [game.id]);
 
   // The controller's light bar takes the game's colour while its page is open.
@@ -123,7 +131,7 @@ export function GameScreen({game, download, onBack, onOpenGame}) {
     <FocusScope trap autoFocus onBack={back} onAction={onAction}>
       <View className="relative flex-1">
         <ScrollView className="flex-1">
-          <GameHero onRequestDialog={setDialog} game={game} download={download} onBack={onBack} onDownloaded={() => setToast('complete')} />
+          <GameHero onRequestDialog={setDialog} game={game} download={download} onBack={onBack} onDownloaded={() => setToast('complete')} artReady={artReady} />
           {/* No entrance: the body fills the screen below the hero, and rising it in repainted about 1 Mpx a
               frame for 1.2 s (26 ms frames on the PS5), so a scroll started meanwhile stuttered. */}
           <View className="px-8 pt-10 pb-16">

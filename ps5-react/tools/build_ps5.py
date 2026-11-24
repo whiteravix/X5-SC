@@ -241,6 +241,10 @@ def main():
     shutil.copy2(relauncher, app / "relauncher.elf")
     shutil.copy2(capture, app / "browser-capture.elf")
     shutil.copy2(downloader, app / "downloader.elf")
+    # An app's own web payload, built beside this repository (02_Sources/xg5-web).
+    web = ROOT.parent / "xg5-web" / "xg5_web.elf"
+    if web.exists():
+        shutil.copy2(web, app / "xg5_web.elf")
     param = json.loads((hui / "sce_sys/param.json").read_text())
     param.update(titleId=TITLE, conceptId=TITLE[4:], contentId=config["contentId"], contentVersion=config["version"])
     param["localizedParameters"]["en-US"]["titleName"] = config["name"]

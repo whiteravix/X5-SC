@@ -115,6 +115,7 @@
   "downloads.action.continueOnPage": "Continue on game page",
   "downloads.action.gamePage": "Game page",
   "downloads.action.install": "Install",
+  "downloads.action.installPkg": "Install PKG",
   "downloads.action.pause": "Pause",
   "downloads.action.pausing": "Pausing",
   "downloads.action.restart": "Restart",
@@ -136,6 +137,7 @@
   "downloads.notice.failed": "Download failed",
   "downloads.notice.installed": "Game installed",
   "downloads.packagesExtracted": "Packages extracted to {path}. A PKG installer is required.",
+  "downloads.pkgReady": "PKG ready in {path}. Install it whenever you like.",
   "downloads.panel.activity": "ACTIVITY",
   "downloads.panel.average": "Average",
   "downloads.panel.awake": "The console stays awake until downloads finish.",
@@ -495,5 +497,15 @@
   "settings.background": "Background downloads",
   "settings.backgroundDetail": "Keep file downloads running in the background, so closing the app or playing a game does not stop them. The app hands them to a helper that keeps working.",
   "downloadSheet.scrollHint": "Scroll down for links",
-  "downloadSheet.oneAtATime": "Short on storage? Do not download the base and update files together — download and install them one at a time."
+  "downloadSheet.oneAtATime": "Short on storage? Do not download the base and update files together — download and install them one at a time.",
+  "nav.apps": "Apps",
+  "apps.title": "Apps",
+  "apps.download": "Download latest",
+  "apps.page": "Project page",
+  "apps.loading": "Loading apps…",
+  "apps.failed": "Couldn't load apps.",
+  "apps.empty": "No apps yet.",
+  "apps.latestHint": "Downloads the project's newest release from GitHub.",
+  "apps.openFailed": "The browser did not open.",
+  "downloads.pkgNotValid": "The archive did not contain a readable PS5 package; re-download or re-extract it before installing."
 }

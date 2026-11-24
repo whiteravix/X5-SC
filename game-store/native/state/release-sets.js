@@ -85,8 +85,16 @@ export function releaseSets(releases) {
     group.label = `${group.label} · ${group.parts.length} parts`;
     // The set's size is the block's total, so the row states it and the progress bar has a total from
     // the first byte. It never reaches the engine's size check: the parts stay unmeasured.
+    // Each file's own size, added up, is the set's size; the block total is only the fallback for
+    // feeds that state the whole at once.
+    const sizes = group.parts.map(part => part.sources[0]?.sizeBytes);
     const totals = group.parts.map(part => part.sources[0]?.setBytes);
-    if (totals.every(total => total > 0)) group.sizeBytes = totals[0];
+    const declared = totals.every(total => total > 0) ? totals[0] : null;
+    const summed = sizes.every(size => size > 0) ? sizes.reduce((sum, size) => sum + size, 0) : null;
+    // The feed's own total is the number the provider used; per-file sizes are only a fallback when
+    // no total exists, because hosts regularly report a merged file's size for one part.
+    if (declared) group.sizeBytes = declared;
+    else if (summed) group.sizeBytes = summed;
   }
   return output;
 }

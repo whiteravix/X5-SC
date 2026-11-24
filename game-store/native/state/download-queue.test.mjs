@@ -73,7 +73,7 @@ function fixture() {
 }
 const game = {id: 'PPSA12345', titleId: 'PPSA12345', title: 'Test game'};
 const release = {id: 'image', filename: 'game.ffpfsc', format: 'ffpfsc', url: 'https://example.com/file', sizeBytes: 100};
-const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 
 test('browser verification persists, does not block the next job and accepts a final public URL', async () => {
   const f = fixture();
@@ -228,14 +228,17 @@ test('a failed or browser-bound download holds no space; the retry checks it aga
   }
 });
 
-test('a paused download holds what it still needs: the rest of its partial, or all of it before it starts', () => {
+test('a paused download reserves nothing, so it cannot block a game that fits', () => {
   const started = fixture();
   started.files.set('/data/re4.ffpfsc.part', 'kept');
   const queue = stoppedRE4(started, {state: 'paused', written: 40 * GB});
-  assert.throws(() => queue.enqueue(game, deadSpace, '/data'), /needs 52 GB, 42\.2 GB free after queued downloads: Resident Evil 4 \(85 GB\)$/);
+  // 127.2 GB free, a paused 125 GB game: the 52 GB game fits, and resuming re-checks per volume.
+  queue.enqueue(game, deadSpace, '/data');
+  assert.equal(queue.snapshot().length, 2);
+  assert.equal(queue.snapshot()[1].error, '');
   const fresh = stoppedRE4(fixture(), {state: 'paused'});
-  assert.throws(() => fresh.enqueue(game, deadSpace, '/data'), /needs 52 GB, 2\.2 GB free after queued downloads: Resident Evil 4 \(125 GB\)$/);
-  assert.equal(fresh.snapshot()[0].error, '');
+  fresh.enqueue(game, deadSpace, '/data');
+  assert.equal(fresh.snapshot().length, 2);
 });
 
 test('an interrupted published file is submitted for native verification even on a full disk', async () => {
@@ -1188,10 +1191,10 @@ test('extracted names are cleaned of the site junk before they install', async (
   f.tasks[0].resolve({written: 100}); await settle();
   f.extractions[0].resolve({artifacts: ['CyB1K\u200b Update/CyB1K\u200b.Update.v1.67.pkg']}); await settle();
   const [pkg] = f.queue.snapshot()[0].packages;
-  assert.match(pkg, /^\/data\/XG5\/downloads\/extracted\/Test game\/CyB1K_[\w.-]*\/CyB1K_\.Update\.v1\.67\.pkg$/);
-  // The game folder keeps its own name; what the archive brought in carries no junk and no spaces.
-  assert.doesNotMatch(pkg.slice(pkg.indexOf('/Test game/') + '/Test game'.length), /\u200b|\s/);
-  assert.equal(f.queue.snapshot()[0].state, 'installer-required');
+  // The name is cleaned in the extraction, then the file moves to homebrew for an optional install.
+  assert.equal(pkg, '/data/homebrew/CyB1K_.Update.v1.67.pkg');
+  assert.doesNotMatch(pkg.slice(pkg.lastIndexOf('/') + 1), /\u200b|\s/);
+  assert.equal(f.queue.snapshot()[0].state, 'downloaded');
 });
 
 test('publishing an image leaves no empty extraction folder behind', async () => {
@@ -1255,17 +1258,18 @@ test('a -extracted folder in homebrew with something in it stays at launch', () 
 });
 
 test('a binary release that is a package or an image moves to where that kind belongs', async () => {
-  for (const [kind, state] of [['pkg', 'installer-required'], ['exfat', 'downloaded']]) {
+  for (const [kind, destination] of [['pkg', '/data/homebrew/game.pkg'], ['exfat', '/data/routed/game.exfat']]) {
     const f = fixture();
     f.queue.enqueue(game, binary, '/data');
     f.files.set('/data/game.binary', 'bytes'); f.files.set('/data/game.binary.complete', 'receipt');
     f.inspections.set('/data/game.binary', {kind, refusal: ''});
     f.tasks[0].resolve({written: 100}); await settle();
     const [job] = f.queue.snapshot();
-    assert.equal(job.state, state);
-    assert.equal(job.artifact.destination, `/data/routed/game.${kind}`);
-    assert.equal(f.files.get(`/data/routed/game.${kind}`), 'bytes');
-    assert.equal(f.files.get(`/data/routed/game.${kind}.complete`), 'receipt');
+    // A downloaded PKG is a finished download in homebrew; an image waits for ShadowMount's scan.
+    assert.equal(job.state, 'downloaded');
+    assert.equal(job.artifact.destination, destination);
+    assert.equal(f.files.get(destination), 'bytes');
+    assert.equal(f.files.get(`${destination}.complete`), 'receipt');
     assert.ok(!f.files.has('/data/game.binary') && !f.files.has('/data/game.binary.complete'));
   }
 });
@@ -1297,7 +1301,8 @@ test('a move to the detected destination cut short by the app closing finishes o
   loaded.resume(id);
   assert.equal(f.files.get('/data/routed/game.pkg.complete'), 'receipt');
   f.tasks.at(-1).resolve({written: 100}); await settle();
-  assert.equal(loaded.snapshot()[0].state, 'installer-required');
+  assert.equal(loaded.snapshot()[0].state, 'downloaded');
+  assert.equal(loaded.snapshot()[0].packages?.[0], '/data/homebrew/game.pkg');
 });
 
 test('a resumed volume reports the bytes its checkpoint kept, not the 0 its own task starts at', async () => {
@@ -1499,7 +1504,8 @@ test('game folders inside archive wrappers publish to homebrew for ShadowMount',
     assert.equal(job.artifact.nextAction, 'shadowmount');
     assert.equal(f.files.get(`${destination}/eboot.bin`), 'executable');
     assert.equal(f.files.get(`${destination}/sce_sys/param.json`), 'metadata');
-    assert.ok(!f.files.has('/data/game.binary'));
+    // The archive stays for a manual extraction; the folder its unpack produced is gone.
+    assert.ok(f.files.has('/data/game.binary'));
     assert.ok(!f.fs.exists(output));
   }
 });
@@ -1519,7 +1525,7 @@ test('multiple extracted folders are preserved instead of choosing a game', asyn
   assert.ok(f.fs.exists(`${output}/two/eboot.bin`));
 });
 
-test('a verified extraction deletes its volumes, and deleting from disk removes the whole job tree', async () => {
+test('a verified extraction keeps its volumes, and deleting from disk removes the whole job tree', async () => {
   const f = fixture();
   const id = f.queue.enqueue(game, set, '/data'); await settle();
   for (const number of [1, 2, 3]) await finishPart(f, f.tasks[number-1], number);
@@ -1529,12 +1535,11 @@ test('a verified extraction deletes its volumes, and deleting from disk removes 
   assert.equal(job.state, 'downloaded');
   // The image lands directly in homebrew: ShadowMount never looks inside a folder there.
   assert.equal(job.artifact.destination, '/data/homebrew/Test game.ffpfsc');
-  assert.ok(![...f.files.keys()].some(path => path.startsWith('/data/XG5/downloads/sets/')), [...f.files.keys()]);
+  // The volumes stay so the person can extract them with another tool.
+  for (const number of [1, 2, 3]) assert.ok(f.files.has(part(number)));
   f.files.set('/data/XG5/downloads/extracted/Test game/.ps5-react-extraction', 'receipt');
   f.files.set('/data/homebrew/kept.ffpfsc', 'keep'); f.files.set('/data/XG5/downloads/extracted/other/file', 'keep');
-  console.log('DBG before delete:', [...f.files.keys()].filter(k => k.includes('sets')).join(', ') || '(none)');
   await f.queue.deleteFromDisk(id);
-  console.log('DBG after delete:', [...f.files.keys()].filter(k => k.includes('sets')).join(', ') || '(none)');
   assert.deepEqual([...f.files.keys()].filter(path => path.startsWith('/data/')).sort(),
     ['/data/XG5/downloads/extracted/other/file', '/data/homebrew/kept.ffpfsc']);
   assert.equal(f.queue.snapshot().length, 0);
@@ -1591,6 +1596,23 @@ test('deleting from disk removes every path the job wrote, never the dump Shadow
   assert.deepEqual([...f.files.keys()].filter(path => path.startsWith('/data/')).sort(), ['/data/XG5/downloads/extracted/other/file',
     '/data/homebrew/kept.ffpfsc', '/data/homebrew/other-dump/game.ffpfsc', '/data/homebrew/other-dump/game.ffpfsc.complete']);
   assert.equal(f.queue.snapshot().length, 0);
+});
+
+test('a dump whose game folder sits beside tools/ and a readme still moves to homebrew', async () => {
+  const f = fixture();
+  f.queue.enqueue(game, set, '/data'); await settle();
+  for (const number of [1, 2, 3]) await finishPart(f, f.tasks[number-1], number);
+  const out = '/data/XG5/downloads/extracted/Test game';
+  f.files.set(`${out}/Game/eboot.bin`, 'e');
+  f.files.set(`${out}/Game/sce_sys/param.json`, 'p');
+  f.files.set(`${out}/tools/deploy.py`, 't');
+  f.files.set(`${out}/README.md`, 'r');
+  f.extractions[0].resolve({artifacts: ['Game/eboot.bin']}); await settle(); await settle();
+  const [job] = f.queue.snapshot();
+  assert.equal(job.artifact.nextAction, 'shadowmount');
+  assert.equal(job.artifact.destination, '/data/homebrew/game-set-app');
+  assert.ok(f.files.has('/data/homebrew/game-set-app/eboot.bin'));
+  assert.ok(!f.files.has(`${out}/tools/deploy.py`));
 });
 
 test('a failed extraction keeps its volumes for a retry', async () => {
@@ -1993,17 +2015,18 @@ test('a password or checksum failure fails the job without deleting a volume', a
   }
 });
 
-test('a set follows the measured parts, never the site guess', async () => {
+test('a set keeps the feed total until every volume is measured, then their sum', async () => {
   const f = fixture();
   f.queue.enqueue(game, {...set, sizeBytes: 300}, '/data'); await settle();
-  // The site said 300, the volumes measure 400 each: written clamps to its own part, the total projects.
+  // Written clamps to its own part. The feed total (300) stands while two volumes are unknown;
+  // projecting 3 x 400 read a set with a short last volume at its full size.
   f.tasks[0].listener({state: 'downloading', written: 401, total: 400});
   let [job] = f.queue.snapshot();
-  assert.deepEqual([job.written, job.total], [400, 1200]);
+  assert.deepEqual([job.written, job.total], [400, 300]);
   f.tasks[0].resolve({written: 400}); await settle(); await settle();
   f.tasks[1].listener({state: 'downloading', written: 200, total: 400});
   [job] = f.queue.snapshot();
-  assert.deepEqual([job.written, job.total], [600, 1200]);
+  assert.deepEqual([job.written, job.total], [600, 300]);
 });
 
 test('no room to extract names the kept download, keeps it, and extracts on resume', async () => {

@@ -24,11 +24,12 @@ const column = {hidden: {}, show: {transition: {staggerChildren: 0.06, delayChil
 const rise = {hidden: {opacity: 0, y: 12}, show: {opacity: 1, y: 0, transition: {duration: 0.55, ease: EASE_OUT}}};
 
 // Background failures can use a screenshot of the same game without changing the layout.
-function Backdrop({game}) {
+function Backdrop({game, ready}) {
   const [failed, setFailed] = useState([]);
   const uri = [game.art.hero, ...game.shots.map(shot => shot.url)]
     .find(url => url && !failed.includes(url));
   // The cover's tint stands in for the art until it arrives.
+  if (!ready) return null;
   return uri ? <Image key={uri} source={{uri}} className="absolute left-0 -top-16 bg-surface-2"
     style={game.art.tint ? {...HERO, backgroundColor: game.art.tint} : HERO} resizeMode="cover"
     onError={() => setFailed(previous => [...previous, uri])} /> : null;
@@ -64,7 +65,7 @@ function Meta({game}) {
 // Like the console's game pages: art across the top band, cover, logo and actions beside it.
 // The art appears at once and only the text blocks rise in. Fading or sliding the art repaints it
 // and both gradients every frame (~16 ms of raster at 1080p on an M4, 33 ms frames), measured too slow.
-export function GameHero({game, download, onBack, onDownloaded, onRequestDialog}) {
+export function GameHero({game, download, onBack, onDownloaded, onRequestDialog, artReady = true}) {
   const t = useT();
   const {rtl} = useLocale();
   const {toggleWish} = useStoreActions();
@@ -74,7 +75,7 @@ export function GameHero({game, download, onBack, onDownloaded, onRequestDialog}
   return (
     <View scrollAnchor className="relative overflow-hidden border-b border-line">
       {/* Until the art arrives its own box is a static skeleton; a pulse this large would repaint the band. */}
-      <Backdrop key={game.id} game={game} />
+      <Backdrop key={game.id} game={game} ready={artReady} />
       <View className={rtl ? 'absolute inset-0 bg-gradient-to-l from-canvas via-canvas/85 via-45% to-canvas/25'
         : 'absolute inset-0 bg-gradient-to-r from-canvas via-canvas/85 via-45% to-canvas/25'} />
       <View className="absolute inset-0 bg-gradient-to-t from-canvas via-transparent via-40% to-canvas/40" />
@@ -87,7 +88,7 @@ export function GameHero({game, download, onBack, onDownloaded, onRequestDialog}
           </View>
           <motion.View variants={column} initial="hidden" animate="show" className="flex-1">
             <motion.View variants={rise} className="mb-4">
-              <GameLogo game={game} width={LOGO.width} height={LOGO.height} />
+              {artReady ? <GameLogo game={game} width={LOGO.width} height={LOGO.height} /> : <View style={{width: LOGO.width, height: LOGO.height}} />}
             </motion.View>
             <Meta game={game} />
             <View className="mt-7 flex-row items-start gap-2.5">

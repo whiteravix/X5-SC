@@ -161,7 +161,7 @@ export function GameCard({game, onPress, width = 150, focusKey = `card:${game.id
     <motion.View {...focusEnd(rtl, rowEnd ? focusKey : undefined)} {...rest} focusKey={focusKey} onPress={onPress}
       onFocus={() => {
         focusedCard = card;
-        prefetchWhenSettled(game);
+        if (!game.app) prefetchWhenSettled(game);
         lightGame(focusKey, game);
         onFocus?.();
       }}

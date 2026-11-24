@@ -55,10 +55,20 @@ export class BrowserRequired extends Error {
 const htmlResponse = response => /(?:text\/html|application\/xhtml)/i.test(response.headers?.['content-type'] || '');
 
 /** Bounded public provider-page adapters executed inside the native application. */
-export function createSourceResolver({http}) {
+export function createSourceResolver({http, wait = ms => new Promise(resolve => setTimeout(resolve, ms))}) {
   async function request(url, options = {}) {
     webURL(url);
-    const response = await http.request(url, {maxBytes: 1024*1024, ...options});
+    let response;
+    for (let attempt = 0; ; attempt++) {
+      try { response = await http.request(url, {maxBytes: 1024*1024, ...options}); break; }
+      catch (error) {
+        // The engine holds eight requests at once; a page loading its art and a probe together can
+        // fill them for a moment. Waiting and asking again is what the catalog's fetch already does;
+        // without it a started download failed before its first byte.
+        if (attempt >= 2 || !/queue is full/i.test(error?.message || '')) throw error;
+        await wait(250 * (attempt + 1));
+      }
+    }
     if (response.status === 404 || response.status === 410) throw new Error(`Source unavailable: HTTP ${response.status}. Choose another source.`);
     if ([401, 403, 429].includes(response.status)) throw new BrowserRequired(url);
     if (!response.ok && !(response.status >= 300 && response.status < 400)) throw new Error(`Provider HTTP ${response.status}.`);
@@ -69,6 +79,18 @@ export function createSourceResolver({http}) {
     const length = Number(response.headers?.['content-length']);
     return Number.isFinite(length) && length > 0 ? length : undefined;
   };
+  // Hosts that refuse HEAD or answer it without a length still state the file's total on a one-byte
+  // range. A redirect (Range turns redirects off) carries its own tiny length, never the file's.
+  async function rangeSize(url, signal) {
+    try {
+      const response = await request(url, {signal, headers: {Range: 'bytes=0-0'}});
+      if (response.status === 206) {
+        const match = /^bytes\s+\d+-\d+\/(\d+)$/i.exec(response.headers?.['content-range'] || '');
+        return match ? Number(match[1]) : undefined;
+      }
+      return response.status === 200 ? contentLength(response) : undefined;
+    } catch { return undefined; }
+  }
   async function direct(url, signal, headers) {
     webURL(url);
     const response = await request(url, {method: 'HEAD', signal, headers});
@@ -87,8 +109,8 @@ export function createSourceResolver({http}) {
       // A set's volume whose server closes early ends short. Its size, read from the file itself, is
       // the only proof it is whole: without it the engine publishes a truncated part as done.
       const probe = await direct(url, signal).catch(() => null);
-      return {url: webURL(url).url, rejectHtml: true,
-        ...(probe?.expectedBytes ? {expectedBytes: probe.expectedBytes} : {})};
+      const bytes = probe?.expectedBytes ?? await rangeSize(url, signal);
+      return {url: webURL(url).url, rejectHtml: true, ...(bytes ? {expectedBytes: bytes} : {})};
     }
     if (kind === 'manifest') throw new Error('Split manifests must be resolved by the queue.');
     if (kind === 'browser' || kind === 'datanodes') throw new BrowserRequired(url);

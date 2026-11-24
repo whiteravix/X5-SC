@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 import {useEffect, useMemo, useState} from 'react';
-import {Text, View, useIsFocused} from '@ps5-react/core';
+import {Http, Text, View, useIsFocused} from '@ps5-react/core';
 import {t, useT, useLocale} from '../i18n/index.js';
 import {formatBytes, formatSize} from '../state/catalog.js';
 import {Button} from '../ui/Button.jsx';
@@ -11,7 +11,11 @@ import {Icon} from '../ui/Icon.jsx';
 import {PlatformBadge} from '../ui/PlatformBadge.jsx';
 import {SideSheet} from '../ui/SideSheet.jsx';
 import {colors} from '../ui/colors.js';
+import {createSourceResolver} from '../state/download-sources.js';
 import {preferredRelease, providerSections} from './sources.js';
+
+// Header probes for real part sizes; the catalog's number is only a hint for many hosts.
+const sources = createSourceResolver({http: Http});
 
 /**
  * The console versions of a title, PS5 first: one row per platform card, and a platform with several
@@ -107,6 +111,10 @@ const editionOf = label => {
  */
 export function DownloadSheet({title, editions, current, releases, selected, space, submit, from, onClose}) {
   const t = useT();
+  // The owner can give this game its own wording for the sheet (catalog `texts`); anything it
+  // does not set falls back to the app's text.
+  const texts = editions.find(edition => edition.texts)?.texts || {};
+  const text = (key, params) => (typeof texts[key] === 'string' ? texts[key] : t(key, params));
   const here = editions.find(edition => edition.id === current) ?? editions[0];
   const [viewing, setViewing] = useState(here.id);
   const edition = editions.find(item => item.id === viewing) ?? here;
@@ -128,11 +136,50 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
   // own pkg, which installs one to one — the edition's size would report the whole game. The estimate
   // is the viewed edition's, never the page's other platform.
   const archive = Boolean(active?.parts?.length) || active?.format === 'archive-set';
+  // The catalog's set size is an estimate; each volume's real size comes from its own headers, so the
+  // sheet's numbers match what the queue will actually download.
+  const [measured, setMeasured] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setMeasured(null);
+    if (!active?.parts?.length) return undefined;
+    // Every part is measured when the link is picked: the feed's total assumes every volume is
+    // full-size, while the last one is often a small remainder.
+
+    (async () => {
+      // Three at a time: enough to finish a 30-part set quickly, few enough to leave the queue for
+      // the page behind the sheet.
+      let total = 0, whole = true;
+      for (let at = 0; at < active.parts.length; at += 3) {
+        const batch = active.parts.slice(at, at + 3);
+        const sizes = await Promise.all(batch.map(async part => {
+          const source = part.sources?.[0];
+          try {
+            const resolved = await sources.resolve(source, {size: true});
+            if (!resolved.expectedBytes) return null;
+            // Written back where the queue reads it, so the job does not fall back to the feed's
+            // total (every volume counted as full size) before a single part has downloaded.
+            source.sizeBytes = resolved.expectedBytes;
+            return resolved.expectedBytes;
+          } catch (error) { return null; }
+        }));
+        if (sizes.some(size => size == null)) whole = false;
+        total += sizes.reduce((sum, size) => sum + (size || 0), 0);
+        if (!live) return;
+      }
+      if (live && whole && total) {
+        active.sizeBytes = total;
+        setMeasured(total);
+      }
+    })();
+    return () => { live = false; };
+  }, [active]);
+  const sizeBytes = measured ?? active?.sizeBytes ?? 0;
   const base = !/update|dlc|patch|backport|original/i.test(`${active?.label || ''} ${active?.filename || ''}`);
   const after = archive && base
-    ? Math.round(edition.sizeBytes || (edition.sizeGb || 0) * 2 ** 30) || active?.sizeBytes || (own ? space?.after : 0) || 0
-    : active?.sizeBytes ?? 0;
-  const need = (active?.sizeBytes ?? 0) + after;
+    ? Math.round(edition.sizeBytes || (edition.sizeGb || 0) * 2 ** 30) || sizeBytes || (own ? space?.after : 0) || 0
+    : sizeBytes;
+  const need = sizeBytes + after;
   const short = (space?.free ?? 0) < need;
   const ps4 = edition.platform === 'ps4';
   // The picked link drives the numbers, which are the sheet's own.
@@ -142,18 +189,18 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
   const {rtl} = useLocale();
   // The bundles the page lists with this upload ("Premium Edition DLC content included").
   const dlc = active?.dlc?.items?.length ? active.dlc : null;
-  const dlcTitle = dlc && /^[\x20-\x7E]+$/.test(dlc.label || '') ? dlc.label : t('downloadSheet.dlcIncluded');
+  const dlcTitle = dlc && /^[\x20-\x7E]+$/.test(dlc.label || '') ? dlc.label : text('downloadSheet.dlcIncluded');
   const aside = space ? (
     <View className={`absolute top-40 w-[760px] gap-3 ${rtl ? 'right-8' : 'left-8'}`}>
       <View className="gap-1 rounded-xl border border-line bg-canvas/95 px-4 py-3">
-        {short ? <Text className="font-sans text-sm font-semibold text-fg">{t('download.noFit')}</Text> : null}
+        {short ? <Text className="font-sans text-sm font-semibold text-fg">{text('download.noFit')}</Text> : null}
         {short && space.advice ? <Text className="font-sans text-sm text-muted">{space.advice}</Text> : null}
-        <Text className="font-sans text-sm text-fg">{t('downloadSheet.afterExtraction', {size: formatBytes(after)})}</Text>
-        <Text className="font-sans text-sm text-muted">{t('downloadSheet.neededNow', {size: formatBytes(need)})}</Text>
-        <Text className="font-sans text-sm text-muted">{t('downloadSheet.freeOn', {drive: space.drive, size: formatBytes(space.free ?? 0)})}</Text>
-        {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteBase')}</Text> : null}
-        {ps4 ? <Text className="font-sans text-sm text-muted">{t('downloadSheet.oneAtATime')}</Text> : null}
-        <Text className="font-sans text-sm text-muted">{t('downloadSheet.noteAutoDelete')}</Text>
+        <Text className="font-sans text-sm text-fg">{text('downloadSheet.afterExtraction', {size: formatBytes(after)})}</Text>
+        <Text className="font-sans text-sm text-muted">{text('downloadSheet.neededNow', {size: formatBytes(need)})}</Text>
+        <Text className="font-sans text-sm text-muted">{text('downloadSheet.freeOn', {drive: space.drive, size: formatBytes(space.free ?? 0)})}</Text>
+        {ps4 ? <Text className="font-sans text-sm text-muted">{text('downloadSheet.noteBase')}</Text> : null}
+        {ps4 ? <Text className="font-sans text-sm text-muted">{text('downloadSheet.oneAtATime')}</Text> : null}
+        <Text className="font-sans text-sm text-muted">{text('downloadSheet.noteAutoDelete')}</Text>
       </View>
       {dlc ? (
         <View className="gap-0.5 rounded-xl border border-line bg-canvas/95 px-4 py-3">
@@ -166,19 +213,19 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
     </View>
   ) : null;
   return (
-    <SideSheet title={t('sources.title')} subtitle={title} onClose={onClose} aside={aside}
+    <SideSheet title={text('sources.title')} subtitle={title} onClose={onClose} aside={aside}
       action={<Button variant={short ? 'outline' : 'primary'} size="md" icon={short ? undefined : 'download'}
-        label={short ? t('download.button.no-space') : t('download.button.idle')}
+        label={short ? text('download.button.no-space') : text('download.button.idle')}
         onPress={short ? null : () => { submit(edition, effective); onClose(); }} />}>
       <View className="gap-6 p-1.5 pb-8">
         {/* A visible cue that the links sit below the fold. */}
         <View className="flex-row items-center justify-center gap-1.5">
           <Icon name="chevronDown" size={14} color={colors.muted} />
-          <Text className="font-sans text-sm text-muted">{t('downloadSheet.scrollHint')}</Text>
+          <Text className="font-sans text-sm text-muted">{text('downloadSheet.scrollHint')}</Text>
         </View>
         <View className="gap-1">
           <Text className="mb-1 px-3 font-sans text-[13px] font-semibold text-subtle">
-            {t(editions.length > 1 ? 'downloadSheet.chooseVersion' : 'downloadSheet.version')}
+            {text(editions.length > 1 ? 'downloadSheet.chooseVersion' : 'downloadSheet.version')}
           </Text>
           {versionsFor(editions, here).map((item, index) => (
             <View key={item.id} autoFocus={index === 0} onPress={() => setViewing(item.id)}
@@ -205,7 +252,7 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
           </View>
         ) : (
           <Text className="w-[440px] px-3 font-sans text-sm text-muted">
-            {t(!own && !sections.length ? 'downloadSheet.loading' : 'downloadSheet.noLinks')}
+            {text(!own && !sections.length ? 'downloadSheet.loading' : 'downloadSheet.noLinks')}
           </Text>
         )}
       </View>

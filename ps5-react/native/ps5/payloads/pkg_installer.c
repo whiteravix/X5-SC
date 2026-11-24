@@ -73,6 +73,18 @@ static int read_line(char* line, size_t capacity) {
   }
 }
 
+// A single read() may return fewer bytes than asked for; a short read here once made a valid
+// package look like "not a PKG". Fill the buffer or stop at end of file.
+static ssize_t read_full(int fd, char* buffer, size_t want) {
+  size_t got = 0;
+  while (got < want) {
+    const ssize_t count = read(fd, buffer + got, want - got);
+    if (count <= 0) break;
+    got += (size_t)count;
+  }
+  return (ssize_t)got;
+}
+
 static int fail(unsigned code, const char* reason) {
   char line[640];
   snprintf(line, sizeof line, "fail %08x %s\n", code, reason);
@@ -98,7 +110,7 @@ int main(void) {
   char header[0x40 + 36 + 1] = {0};
   const int file = open(path, O_RDONLY);
   if (file < 0) return fail(0, "The package could not be opened.");
-  const ssize_t got = read(file, header, sizeof header - 1);
+  const ssize_t got = read_full(file, header, sizeof header - 1);
   close(file);
   if (got != (ssize_t)sizeof header - 1 || memcmp(header, "\x7F" "CNT", 4)) return fail(0, "The file is not a PKG.");
   char content_id[37];

@@ -15,7 +15,9 @@ export function createReleaseCache(read) {
     if (!/^data\/releases\/[a-z0-9%_-]+\.json$/i.test(file)) throw new Error('Invalid release data path.');
     let releases = games.get(file);
     if (!releases) {
-      const parsed = JSON.parse(read(file));
+      // The reader may hand back the parsed entry from the merged catalogue; a file reads as text.
+      const raw = read(file);
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
       if (!Array.isArray(parsed)) throw new Error('Invalid release data; rebuild the catalog.');
       releases = releaseSets(parsed);
       if (games.size === KEPT) games.delete(games.keys().next().value);

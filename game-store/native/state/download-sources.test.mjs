@@ -62,6 +62,38 @@ test('a set volume reads its size from the file so a short download cannot pass 
   assert.equal(fallback.url, 'https://dl4.example/Game.part02.rar');
 });
 
+test('a request refused by a momentarily full engine queue is asked again, not failed', async () => {
+  let calls = 0;
+  const waits = [];
+  const resolver = createSourceResolver({wait: async ms => { waits.push(ms); }, http: {request: async url => {
+    calls++;
+    if (calls < 3) throw new Error('network.request : download/request queue is full (8 tasks); poll completed tasks');
+    return reply(url, '', {'content-type': 'application/octet-stream', 'content-length': '1024'});
+  }}});
+  const resolved = await resolver.resolve({url: 'https://dl.example/part01.rar'}, {size: true});
+  assert.equal(resolved.expectedBytes, 1024);
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [250, 500]);
+});
+
+test('a host that answers HEAD without a length is measured by a one-byte range', async () => {
+  const calls = [];
+  const resolver = createSourceResolver({http: {request: async (url, options) => {
+    calls.push(options);
+    if (options.method === 'HEAD') return reply(url, '', {'content-type': 'application/octet-stream'});
+    return {url, status: 206, ok: true, headers: {'content-type': 'application/octet-stream', 'content-range': 'bytes 0-0/2799388951'},
+      text: async () => ''};
+  }}});
+  assert.equal((await resolver.resolve({url: 'https://dl.example/part09.rar'}, {size: true})).expectedBytes, 2799388951);
+  assert.deepEqual(calls[1].headers, {Range: 'bytes=0-0'});
+});
+
+test('a range probe that redirects is never read as the file size', async () => {
+  const resolver = createSourceResolver({http: {request: async (url, options) =>
+    options.method === 'HEAD' ? reply(url, '', {}) : {url, status: 302, ok: false, headers: {'content-length': '138'}}}});
+  assert.equal((await resolver.resolve({url: 'https://dl.example/part02.rar'}, {size: true})).expectedBytes, undefined);
+});
+
 test('challenge pages and HTML final URLs require browser verification; dead links stay unavailable', async () => {
   const resolver = createSourceResolver({http: {request: async url => reply(url, '<html>Verify</html>')}});
   await assert.rejects(resolver.resolve({url: 'https://mediafire.com/file/x'}), BrowserRequired);
