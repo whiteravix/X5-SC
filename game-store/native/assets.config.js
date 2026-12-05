@@ -25,8 +25,10 @@ export default {
     'JetBrainsMono-Regular': {glyphs: 'european', extraGlyphs: european},
   },
   // Opaque art: 16 bits a pixel halve what it costs to bake and to repaint. The intro keeps the
-  // default 24-bit colour: its near-black glow gradients show 565's banding as rings.
+  // default 24-bit colour: its near-black glow gradients show 565's banding as rings. `intro-*`
+  // matches every frame `scripts/video-to-jsx.mjs` writes.
   images: {
     'cdn-card': {format: 'rgb565'},
+    'intro-*': {format: 'rgb565'},
   },
 };

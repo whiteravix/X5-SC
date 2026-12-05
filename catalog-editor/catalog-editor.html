@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XG5 Catalogue Editor</title>
+<style>
+:root{--bg:#0b0c0f;--panel:#17171a;--panel2:#1d1d21;--line:#2a2a2f;--fg:#f2f2f3;--muted:#a3a3ab;--subtle:#8a8a94;--acc:#4f8cff;--ok:#3fb950;--err:#f85149;--warn:#fbbf24;--accentfg:#0d0d0f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;height:100vh;display:flex;flex-direction:column}
+header{display:flex;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:15px;margin:0;font-weight:650}
+header .grow{flex:1}
+button{background:var(--acc);color:#fff;border:0;border-radius:7px;padding:7px 13px;font:inherit;font-weight:600;cursor:pointer}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+button.danger{background:#7c2d2d}
+button:disabled{opacity:.45;cursor:default}
+input,select,textarea{width:100%;background:#0c0e13;color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:8px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace}
+textarea{resize:vertical}
+#layout{flex:1;display:flex;min-height:0}
+#side{width:290px;min-width:230px;border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+#side .tools{padding:10px;border-bottom:1px solid var(--line)}
+#list{overflow:auto;flex:1}
+.game{display:flex;gap:9px;align-items:center;padding:7px 10px;cursor:pointer;border-bottom:1px solid #15161a}
+.game:hover{background:#1d1d21}
+.game.on{background:#22304a}
+.game img{width:34px;height:44px;object-fit:cover;border-radius:4px;background:#0c0e13}
+.game .t{flex:1;min-width:0}
+.game .t b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.game .t span{font-size:11px;color:var(--muted)}
+#main{flex:1;display:flex;flex-direction:column;min-width:0}
+#tabs{display:flex;gap:6px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel);align-items:center}
+#tabs button{padding:6px 12px;background:transparent;color:var(--muted);border:1px solid transparent}
+#tabs button.on{background:#0c0e13;color:var(--fg);border-color:var(--line)}
+.spacer{flex:1}
+#work{flex:1;overflow:auto;padding:16px 20px}
+.note{color:var(--muted);font-size:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:13px;margin:0 0 10px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+label{display:block;font-size:11px;color:var(--muted);margin:0 0 4px;text-transform:uppercase;letter-spacing:.4px}
+.toast{position:fixed;right:16px;bottom:16px;background:#0c0e13;border:1px solid var(--line);padding:10px 14px;border-radius:8px;max-width:520px;white-space:pre-wrap;z-index:90}
+.toast.err{border-color:var(--err);color:var(--err)}
+/* editable text */
+.editable{outline:none;border-bottom:1px dashed transparent;border-radius:2px;padding:0 1px;min-width:8px;display:inline-block}
+.editable:hover{border-bottom-color:#3a3a42}
+.editable:focus{border-bottom-color:var(--acc);background:rgba(79,140,255,.08)}
+/* game page preview, matching the app's palette */
+#preview{max-width:1120px;margin:0 auto;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000;position:relative}
+.hero{position:relative;min-height:360px;background-size:cover;background-position:center;display:flex;align-items:flex-end}
+.hero:after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.1) 25%,rgba(0,0,0,.92))}
+.heroInner{position:relative;z-index:1;padding:26px 30px;display:flex;flex-direction:column;gap:8px;width:100%}
+.heroInner .logoWrap{position:relative;align-self:flex-start;max-width:420px}
+.heroInner img.logo{max-height:72px;max-width:420px;object-fit:contain;display:block}
+.heroInner h1{font-size:38px;margin:0;line-height:1.08;font-weight:700;letter-spacing:-.3px}
+.meta{color:#c9ceda;font-size:14px}
+.badges{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.badge{background:#1d1d21;border:1px solid var(--line);border-radius:6px;padding:3px 9px;font-size:12px;color:var(--fg)}
+.badge.ps5{background:#12233f;border-color:#24467a}
+.coverBox{position:absolute;z-index:2;right:30px;bottom:26px;width:150px}
+.coverBox img{width:150px;aspect-ratio:3/4;object-fit:cover;border-radius:8px;border:1px solid #333;background:#111;display:block}
+.artEdit{position:absolute;right:8px;top:8px;background:rgba(0,0,0,.76);border:1px solid #3a3a42;color:var(--fg);border-radius:6px;padding:4px 8px;font-size:11px;font-weight:600;cursor:pointer;opacity:.75;transition:opacity .15s}
+.hero:hover>.artEdit,.logoWrap:hover>.artEdit,.coverBox:hover>.artEdit,.shot:hover .artEdit{opacity:1}
+.heroInner img.logo{cursor:pointer}
+.coverBox img{cursor:pointer}
+.pbody{padding:22px 30px 34px;display:flex;flex-direction:column;gap:18px}
+.pbody h3{margin:0 0 6px;font-size:13px;color:var(--subtle);text-transform:uppercase;letter-spacing:.6px}
+.pbody p{margin:0 0 8px;color:#c9ceda}
+.dlbtn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:272px;height:48px;padding:0 20px;
+  border-radius:6px;background:var(--fg);color:var(--accentfg);font-weight:600;font-size:15px;border:0;cursor:pointer}
+.dlbtn:hover{background:#fff}
+#shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.shot{position:relative}
+.shot img{width:100%;border-radius:8px;border:1px solid var(--line);background:#111;display:block}
+.shot:hover .artEdit{opacity:1}
+.warn{border:1px solid #5a4620;background:#1c1917;border-radius:8px;padding:10px 12px;color:#fbbf24;font-size:13px}
+.warn ul{margin:6px 0 0;padding-left:18px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 18px;border-top:1px solid var(--line);padding-top:12px}
+.fact{font-size:13px;color:#c9ceda}
+.fact label{display:block;margin-bottom:1px}
+.chip{display:inline-block;background:#1d1d21;border:1px solid var(--line);border-radius:6px;padding:1px 6px;margin:0 4px 4px 0;font-size:12px}
+.rowline{display:flex;gap:8px;align-items:center}
+.rowline button{font-size:11px;padding:2px 6px}
+/* download sheet, matching the app */
+.sheetOverlay{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:70;display:none}
+.sheetOverlay.on{display:block}
+.sheet{position:absolute;right:0;top:0;bottom:0;width:540px;max-width:94vw;background:#000;border-left:1px solid var(--line);
+  padding:26px 24px 44px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.sheetHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:0 10px}
+.sheetHead h2{margin:0;font-size:20px;font-weight:600;letter-spacing:-.2px}
+.sheetHead .sub{color:var(--muted);font-size:13px;margin-top:2px}
+.sheetAction{height:40px;padding:0 16px;border-radius:6px;background:var(--fg);color:var(--accentfg);font-weight:600;
+  font-size:13px;display:inline-flex;align-items:center;gap:8px;border:0;cursor:pointer}
+.sect{margin-top:6px}
+.sect h4{margin:0 0 4px;padding:0 10px;font-size:12px;color:var(--subtle);font-weight:600}
+.srcrow{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 12px;border-radius:8px}
+.srcrow.on{background:#17171a}
+.srcrow .ico{color:var(--muted);display:flex;width:20px;justify-content:center}
+.srcrow .body{flex:1;min-width:0}
+.srcrow .title{display:flex;align-items:center;gap:8px;font-size:14px;flex-wrap:wrap}
+.srcrow .detail{font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.srcrow .size{font-size:13px;color:var(--muted);white-space:nowrap}
+.srcrow .tid{color:var(--muted)}
+.reco{background:var(--fg);color:var(--accentfg);border-radius:2px;padding:0 6px;font-size:11px;font-weight:600}
+.check{width:20px;text-align:center;color:var(--fg)}
+.vrow{display:flex;align-items:center;gap:14px;min-height:56px;padding:8px 12px;border-radius:8px;cursor:pointer}
+.vrow:hover,.vrow.on{background:#17171a}
+.vrow .body{flex:1;min-width:0}
+.vrow .title{font-size:15px;font-weight:600}
+.vrow .detail{font-size:13px;color:var(--muted)}
+.pbadge{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:20px;border-radius:3px;
+  background:#2b2b30;color:#c9ceda;font-size:10px;font-weight:700;padding:0 6px;letter-spacing:.5px}
+/* release editor */
+.srccard{border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px;background:#121419}
+.srchead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.srchead input{max-width:260px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{border-bottom:1px solid #1b1c20;padding:4px 6px;text-align:left;vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:11px;text-transform:uppercase}
+td input{padding:4px 6px;font-size:12px}
+.hint{color:var(--muted);font-size:11px;margin-top:4px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:80}
+.modal.on{display:flex}
+.modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;width:460px;display:flex;flex-direction:column;gap:10px}
+.empty{color:var(--muted);font-size:13px;padding:8px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1>XG5 Catalogue Editor</h1>
+  <span class="note" id="stats"></span>
+  <span class="grow"></span>
+  <span class="note" id="root" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+  <button class="ghost" id="openBtn">Open folder…</button>
+  <button class="ghost" id="newBtn">+ New game</button>
+  <button id="rebuildBtn">Rebuild catalogue</button>
+</header>
+<div id="layout">
+  <aside id="side">
+    <div class="tools"><input id="search" placeholder="Search title or title ID…" autocomplete="off"></div>
+    <div id="list"></div>
+  </aside>
+  <main id="main">
+    <div id="tabs">
+      <button data-tab="preview" class="on">Preview</button>
+      <button data-tab="releases">Releases</button>
+      <span class="spacer"></span>
+      <span class="note" id="saveState"></span>
+      <button class="ghost" id="saveBtn">Save now</button>
+    </div>
+    <div id="work"></div>
+  </main>
+</div>
+
+<div class="modal" id="openModal">
+  <div class="box">
+    <h2 style="margin:0;font-size:15px">Open catalogue folder</h2>
+    <div><label>Folder path (must contain games.json)</label><input id="openPath" placeholder="/home/ravix/Downloads/xg5-catalog"></div>
+    <div class="row" style="display:flex;gap:10px"><button id="openLoad">Load</button><button class="ghost" id="openCancel">Cancel</button></div>
+    <div class="note">Loads games.json, data/releases, data/pages and the covers/heroes/logos folders from that folder.</div>
+  </div>
+</div>
+
+<div class="modal" id="newModal">
+  <div class="box">
+    <h2 style="margin:0;font-size:15px">New game</h2>
+    <div><label>Title ID</label><input id="newId" placeholder="PPSA12345"></div>
+    <div><label>Title</label><input id="newTitle" placeholder="Game name"></div>
+    <div><label>Platform</label><select id="newPlatform"><option value="ps5">PS5</option><option value="ps4">PS4</option></select></div>
+    <div style="display:flex;gap:10px"><button id="newCreate">Create</button><button class="ghost" id="newCancel">Cancel</button></div>
+    <div class="note">Creates the card plus its empty release and page files.</div>
+  </div>
+</div>
+
+<script>
+const state = {games: [], filter: '', id: null, bundle: null, tab: 'preview', dirty: false, warningLang: 'en', sheetGroups: []};
+const $ = sel => document.querySelector(sel);
+const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const fmt = bytes => {
+  if (!bytes) return '';
+  const units = ['B','KB','MB','GB','TB']; let n = Number(bytes), i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return `${n.toFixed(n >= 100 || i < 3 ? 0 : 1)} ${units[i]}`;
+};
+const DOWN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>';
+const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>';
+const PLUS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+const toast = (text, error) => {
+  const node = document.createElement('div');
+  node.className = 'toast' + (error ? ' err' : '');
+  node.textContent = text;
+  document.body.appendChild(node);
+  setTimeout(() => node.remove(), 4000);
+};
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const value = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(value.error || `HTTP ${response.status}`);
+  return value;
+}
+const post = (path, body) => api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+
+function imgFor(game, kind) {
+  const local = state.bundle?.local?.[kind];
+  if (local) return '/media/' + local + '?t=' + Date.now();
+  return (game.art || {})[kind] || '';
+}
+
+async function loadRoot() {
+  const info = await api('/api/root');
+  state.root = info.root;
+  $('#root').textContent = info.root;
+  $('#root').title = info.root;
+}
+async function loadGames() {
+  state.games = await api('/api/games');
+  $('#stats').textContent = `${state.games.length} games`;
+  renderList();
+}
+function renderList() {
+  const query = state.filter.toLowerCase();
+  const games = state.games.filter(game => !query || String(game.title).toLowerCase().includes(query)
+    || String(game.id).toLowerCase().includes(query));
+  $('#list').innerHTML = games.map(game => {
+    const cover = game.localCover ? '/media/' + game.localCover : game.cover;
+    return `<div class="game ${game.id === state.id ? 'on' : ''}" data-id="${esc(game.id)}">
+      ${cover ? `<img src="${esc(cover)}" loading="lazy">` : '<img>'}
+      <div class="t"><b>${esc(game.title)}</b><span>${esc(game.id)} · ${esc(game.platform)}${game.work != null ? ' · work ' + game.work : ''}</span></div></div>`;
+  }).join('') || '<div class="empty" style="padding:12px">No match</div>';
+  document.querySelectorAll('.game').forEach(node => node.onclick = () => selectGame(node.dataset.id));
+}
+async function selectGame(id) {
+  if (state.id === id && state.bundle) return;
+  state.id = id;
+  state.bundle = await api('/api/game/' + encodeURIComponent(id));
+  state.dirty = false;
+  updateSaveState();
+  renderList();
+  render();
+}
+function setTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('#tabs button[data-tab]').forEach(button => button.classList.toggle('on', button.dataset.tab === tab));
+  render();
+}
+function render() {
+  if (!state.bundle?.game) {
+    $('#work').innerHTML = '<div class="card"><div class="note">Pick a game on the left. The preview is the game page the app draws; every text and image on it can be clicked and edited.</div></div>';
+    return;
+  }
+  if (state.tab === 'preview') renderPreview(); else renderReleases();
+}
+
+/* ---------- app-page helpers ---------- */
+function editionsFor(game) {
+  const mates = state.games.filter(item => game.work != null && item.work === game.work);
+  return [game, ...mates.filter(item => item.id !== game.id)]
+    .sort((a, b) => (a.platform === 'ps5' ? 0 : 1) - (b.platform === 'ps5' ? 0 : 1) || String(a.id).localeCompare(String(b.id)));
+}
+function typeText(release) {
+  const format = String(release.format || '').toLowerCase();
+  if (format === 'pkg' || format === 'fpkg') return 'PKG';
+  if (format === 'exfat') return 'exFAT';
+  if (format === 'pfs') return 'PFS';
+  if (format === 'apr') return 'APR';
+  if (format === 'dump') return 'DUMP';
+  return '';
+}
+function preferredReleaseIndex(releases) {
+  const rank = releases.map((release, index) => ({index, dlc: /\bdlc\b/i.test(release.label || '') ? 1 : 0,
+    back: /back\s*port/i.test(release.label || '') ? 1 : 0}));
+  rank.sort((a, b) => a.dlc - b.dlc || a.back - b.back || a.index - b.index);
+  return rank[0]?.index ?? 0;
+}
+function grouped(releases) {
+  // First-seen order: the sheet's provider sections follow the feed, as the app's do.
+  const groups = new Map();
+  for (const release of releases) {
+    const match = /\bpart\s*(\d+)\b/i.exec(release.label || release.volume || '');
+    const name = match ? String(release.label || '').replace(/\bpart\s*\d+\b/i, '').trim() : (release.label || 'file');
+    const key = `${release.record || release.id}/${release.provider || ''}/${name.toLowerCase()}`;
+    if (!groups.has(key)) groups.set(key, {release, name, parts: 0, size: release.setBytes || 0});
+    const group = groups.get(key);
+    group.parts = match ? group.parts + 1 : Math.max(group.parts, 1);
+    group.size = group.size || release.setBytes || 0;
+  }
+  return [...groups.values()];
+}
+function sheetHtml() {
+  const {game, releases} = state.bundle;
+  const preferred = releases[preferredReleaseIndex(releases)] || {};
+  const editions = editionsFor(game);
+  const twins = editions.filter(item => item.platform === game.platform).length > 1;
+  state.sheetGroups = [];
+  const byProvider = new Map();
+  for (const item of grouped(releases)) {
+    const name = item.release.provider || 'Unknown';
+    if (!byProvider.has(name)) byProvider.set(name, []);
+    byProvider.get(name).push(item);
+  }
+  let html = `<div class="sheetHead"><div><h2>Download source</h2><div class="sub">${esc(game.title)}</div></div>
+    <button class="sheetAction">${DOWN} Download</button></div>
+    <div class="note" style="text-align:center;padding:2px 0 6px">Scroll down for links</div>`;
+  html += '<div class="sect"><h4>Console version</h4>';
+  for (const edition of editions) {
+    html += `<div class="vrow ${edition.id === game.id ? 'on' : ''}" data-edition="${esc(edition.id)}">
+      <span class="pbadge">${edition.platform === 'ps5' ? 'PS5' : 'PS4'}</span>
+      <div class="body"><div class="title">${edition.platform === 'ps5' ? 'PS5 version' : 'PS4 version'}${twins ? '  ' + esc(edition.id) : ''}</div>
+      <div class="detail">${edition.platform === 'ps5' ? 'Runs natively on PS5' : 'Plays on PS5 through backward compatibility'}</div></div>
+      <div class="check">${edition.id === game.id ? CHECK : ''}</div></div>`;
+  }
+  html += '</div>';
+  let recommendedMarked = false;
+  if (!byProvider.size) html += '<div class="empty">No downloads are listed for this version yet.</div>';
+  for (const [provider, items] of byProvider) {
+    html += `<div class="sect"><h4>${esc(provider)}</h4>`;
+    for (const item of items) {
+      const release = item.release;
+      const recommended = !recommendedMarked && provider === (preferred.provider || 'Unknown') && !/\bdlc\b/i.test(release.label || '');
+      if (recommended) recommendedMarked = true;
+      const index = state.sheetGroups.push({provider, record: release.record, id: release.id, name: item.name,
+        parts: item.parts, version: release.version || ''}) - 1;
+      const size = item.size ? fmt(item.size) : release.sizeBytes ? fmt(release.sizeBytes) : '';
+      const type = typeText(release);
+      const detailLine = [type, item.parts > 1 ? `${item.parts} parts` : null].filter(Boolean).join(' · ');
+      const version = release.version ? String(release.version).replace(/^v/i, '') : '';
+      html += `<div class="srcrow ${recommended ? 'on' : ''}">
+        <span class="ico">${DOWN}</span>
+        <div class="body">
+          <div class="title">${recommended ? '<span class="reco">Recommended</span>' : ''}
+            <span class="editable" contenteditable="plaintext-only" data-group="${index}" data-gfield="name" title="Edit label">${esc(item.name || release.label || 'Game')}</span>
+            <span class="tid">${esc(game.id)}${version ? ' - <span class="editable" contenteditable="plaintext-only" data-group="' + index + '" data-gfield="version" title="Edit version">v' + esc(version) + '</span>' : ''}</span></div>
+          <div class="detail">${esc(detailLine)}</div>
+        </div>
+        <div class="size">${esc(size)}</div>
+        <div class="check">${recommended ? CHECK : ''}</div></div>`;
+    }
+    html += '</div>';
+  }
+  return html;
+}
+function openSheet() { document.getElementById('sheetOverlay')?.classList.add('on'); }
+function closeSheet() { document.getElementById('sheetOverlay')?.classList.remove('on'); }
+
+function renderPreview() {
+  const {game} = state.bundle;
+  const page = state.bundle.page || {};
+  const hero = imgFor(game, 'hero') || imgFor(game, 'cover');
+  const logo = imgFor(game, 'logo');
+  const cover = imgFor(game, 'cover');
+  const genres = (game.genres || []).join(', ');
+  const warning = (game.warning || {})[state.warningLang] || [];
+  const list = (items) => (items || []).map(item => `<span class="chip">${esc(item)}</span>`).join('');
+  $('#work').innerHTML = `
+  <div id="preview">
+    <div class="hero" ${hero ? `style="background-image:url('${esc(hero)}')"` : ''}>
+      <button class="artEdit" onclick="pickArt('hero')" title="Replace hero">Change hero</button>
+      <div class="heroInner">
+        <div class="logoWrap">
+          ${logo ? `<img class="logo" src="${esc(logo)}" onclick="pickArt('logo')" title="Click to replace the logo" onerror="this.style.display='none'">` : '<div class="note">no logo</div>'}
+          <button class="artEdit" onclick="pickArt('logo')" title="Replace logo">Change logo</button>
+        </div>
+        <h1 class="editable" contenteditable="plaintext-only" data-edit="title">${esc(game.title)}</h1>
+        <div class="meta">
+          <span class="editable" contenteditable="plaintext-only" data-edit="developer">${esc(game.developer || 'developer')}</span>
+          · <span class="editable" contenteditable="plaintext-only" data-edit="year">${esc(game.year ?? 'year')}</span>
+          · <span class="editable" contenteditable="plaintext-only" data-edit="genres">${esc(genres || 'genres')}</span>
+        </div>
+        <div class="badges">
+          <span class="badge ${game.platform === 'ps5' ? 'ps5' : ''}">${esc(String(game.platform || '').toUpperCase())}</span>
+          <span class="badge editable" contenteditable="plaintext-only" data-edit="sizeGb">${esc(game.sizeGb ?? 'size GB')}</span>
+          <span class="badge editable" contenteditable="plaintext-only" data-edit="metacritic">${game.metacritic != null ? 'MC ' + esc(game.metacritic) : 'MC'}</span>
+        </div>
+      </div>
+      <div class="coverBox">
+        ${cover ? `<img src="${esc(cover)}" onclick="pickArt('cover')" title="Click to replace the cover" onerror="this.style.display='none'">` : '<div class="note" style="color:#c9ceda">no cover</div>'}
+        <button class="artEdit" onclick="pickArt('cover')" title="Replace cover">Change cover</button>
+      </div>
+    </div>
+    <div class="pbody">
+      <div><button class="dlbtn" onclick="openSheet()">${DOWN} Download</button></div>
+      <p class="editable" contenteditable="plaintext-only" data-page="summary" style="min-height:20px" title="Edit summary">${esc(page.summary || 'Short summary…')}</p>
+      <section><h3>About</h3>
+        ${(page.about || []).map((line, index) => `<div class="rowline"><p class="editable" style="flex:1" contenteditable="plaintext-only" data-about="${index}">${esc(line)}</p><button class="ghost" onclick="removeAbout(${index})">×</button></div>`).join('') || '<div class="empty">No about text yet.</div>'}
+        <button class="ghost" onclick="addAbout()" style="margin-top:6px">+ Paragraph</button>
+      </section>
+      ${(page.shots || []).length ? `<section><h3>Screenshots</h3><div id="shots">${page.shots.map((src, index) => `
+        <div class="shot"><img src="${esc(src)}" loading="lazy" onerror="this.style.display='none'">
+          <button class="artEdit" onclick="changeShot(${index})">Change</button>
+          <button class="artEdit" style="right:78px" onclick="removeShot(${index})">Remove</button></div>`).join('')}</div></section>`
+        : `<section><h3>Screenshots</h3><button class="ghost" onclick="addShot()">+ Add screenshot URL</button></section>`}
+      ${warning.length ? `<section class="warn"><b>Warning</b><ul>
+        ${warning.map((line, index) => `<li class="editable" contenteditable="plaintext-only" data-warn="${index}">${esc(line)}</li>`).join('')}
+        </ul><div class="rowline" style="margin-top:6px">
+        <button class="ghost" onclick="addWarning()">+ Line</button>
+        <button class="ghost" onclick="state.warningLang='${state.warningLang === 'en' ? 'fa' : 'en'}';render()">${state.warningLang === 'en' ? 'Show فارسی' : 'Show English'}</button></div></section>`
+        : `<section><button class="ghost" onclick="addWarning()">+ Add warning</button></section>`}
+      <section class="facts">
+        <div class="fact"><label>Publisher</label><span class="editable" contenteditable="plaintext-only" data-edit="publisher">${esc(game.publisher || '—')}</span></div>
+        <div class="fact"><label>Release date</label><span class="editable" contenteditable="plaintext-only" data-edit="releaseDate">${esc(game.releaseDate || '—')}</span></div>
+        <div class="fact"><label>Features</label><span class="editable" contenteditable="plaintext-only" data-edit="features">${esc((game.features || []).join(', ') || '—')}</span></div>
+        <div class="fact"><label>Work id</label><span class="editable" contenteditable="plaintext-only" data-edit="work">${esc(game.work ?? '—')}</span></div>
+        <div class="fact"><label>Recommendations</label><span class="editable" contenteditable="plaintext-only" data-edit="recommendations">${esc(game.recommendations ?? 0)}</span></div>
+        <div class="fact"><label>Providers</label><span class="editable" contenteditable="plaintext-only" data-edit="providers">${esc((game.providers || []).join(', ') || '—')}</span></div>
+        <div class="fact"><label>Title ID</label><span>${esc(game.id)}</span></div>
+        <div class="fact"><label>Direct download</label>
+          <select data-select="direct" style="padding:4px 6px"><option value="true" ${game.direct ? 'selected' : ''}>yes</option><option value="false" ${!game.direct ? 'selected' : ''}>no</option></select></div>
+        <div class="fact"><label>Genres</label>${list(game.genres) || '—'}</div>
+      </section>
+    </div>
+  </div>
+  <div class="sheetOverlay" id="sheetOverlay" onclick="if (event.target === this) closeSheet()">
+    <div class="sheet" id="sheetPanel">${sheetHtml()}</div>
+  </div>`;
+  document.querySelectorAll('[data-edition]').forEach(node => {
+    node.onclick = () => { closeSheet(); selectGame(node.dataset.edition); };
+  });
+  document.querySelectorAll('[data-select="direct"]').forEach(node => {
+    node.onchange = () => { state.bundle.game.direct = node.value === 'true'; scheduleSave('game'); };
+  });
+}
+
+/* ---------- inline edits ---------- */
+function setGameField(key, raw) {
+  const game = state.bundle.game;
+  let text = String(raw).trim();
+  if (key === 'genres' || key === 'features' || key === 'providers')
+    game[key] = text.split(',').map(item => item.trim()).filter(Boolean);
+  else if (['year', 'sizeGb', 'metacritic', 'recommendations', 'work'].includes(key)) {
+    text = text.replace(/^MC\s*/i, '').trim();
+    const number = Number(text);
+    game[key] = text === '' || text === '—' || Number.isNaN(number) ? null : number;
+  } else game[key] = text;
+  scheduleSave('game');
+  renderList();
+}
+function setGroupField(index, field, raw) {
+  const group = state.sheetGroups[index];
+  if (!group) return;
+  const text = String(raw).trim();
+  state.bundle.releases.forEach(release => {
+    const sameRecord = group.record ? (release.record || '') === group.record : release.id === group.id;
+    if (!sameRecord || (release.provider || 'Unknown') !== group.provider) return;
+    if (field === 'name') {
+      const part = /\bpart\s*(\d+)\b/i.exec(release.label || '');
+      release.label = part ? `${text} part ${part[1]}` : text;
+    }
+    if (field === 'version') release.version = text.replace(/^v/i, '');
+  });
+  group[field] = text;
+  scheduleSave('releases');
+}
+function setPageField(key, raw) {
+  state.bundle.page = state.bundle.page || {about: [], shots: [], summary: ''};
+  if (key === 'summary') state.bundle.page.summary = String(raw).trim();
+  scheduleSave('page');
+}
+function setAbout(index, raw) {
+  state.bundle.page.about[index] = String(raw).trim();
+  scheduleSave('page');
+}
+function setWarning(index, raw) {
+  const warning = state.bundle.game.warning || {en: [], fa: []};
+  warning[state.warningLang] = warning[state.warningLang] || [];
+  warning[state.warningLang][index] = String(raw).trim();
+  state.bundle.game.warning = warning;
+  scheduleSave('game');
+}
+function addAbout() { (state.bundle.page.about ||= []).push('New paragraph'); scheduleSave('page'); render(); }
+function removeAbout(index) { state.bundle.page.about.splice(index, 1); scheduleSave('page'); render(); }
+function addShot() {
+  const url = prompt('Screenshot URL');
+  if (!url) return;
+  (state.bundle.page.shots ||= []).push(url.trim());
+  scheduleSave('page'); render();
+}
+function changeShot(index) {
+  const url = prompt('Screenshot URL', state.bundle.page.shots[index] || '');
+  if (!url) return;
+  state.bundle.page.shots[index] = url.trim();
+  scheduleSave('page'); render();
+}
+function removeShot(index) { state.bundle.page.shots.splice(index, 1); scheduleSave('page'); render(); }
+function addWarning() {
+  const warning = state.bundle.game.warning || {en: [], fa: []};
+  warning[state.warningLang] = [...(warning[state.warningLang] || []), 'New warning line'];
+  state.bundle.game.warning = warning;
+  scheduleSave('game'); render();
+}
+
+/* ---------- saving ---------- */
+let saveTimers = {};
+function updateSaveState() { $('#saveState').textContent = state.dirty ? 'saving…' : ''; }
+function scheduleSave(kind) {
+  state.dirty = true;
+  updateSaveState();
+  clearTimeout(saveTimers[kind]);
+  saveTimers[kind] = setTimeout(() => saveKind(kind), 450);
+}
+async function saveKind(kind) {
+  if (!state.bundle?.game) return;
+  try {
+    if (kind === 'game') await post('/api/game/' + encodeURIComponent(state.id), state.bundle.game);
+    if (kind === 'page') await post('/api/page/' + encodeURIComponent(state.id), {page: state.bundle.page});
+    if (kind === 'releases') await post('/api/releases/' + encodeURIComponent(state.id), {releases: state.bundle.releases});
+    state.dirty = false;
+    updateSaveState();
+  } catch (error) { toast('Save failed: ' + error.message, true); }
+}
+async function saveNow() {
+  clearTimeout(saveTimers.game); clearTimeout(saveTimers.page); clearTimeout(saveTimers.releases);
+  await saveKind('game'); await saveKind('page'); await saveKind('releases');
+}
+
+/* ---------- art ---------- */
+function pickArt(kind) {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*';
+  input.onchange = () => {
+    const file = input.files?.[0];
+    if (file) uploadArt(file, kind);
+  };
+  input.click();
+}
+async function uploadArt(file, kind) {
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  try {
+    const result = await post('/api/upload', {id: state.id, kind, filename: file.name, data});
+    state.bundle = await api('/api/game/' + encodeURIComponent(state.id));
+    await loadGames();
+    render();
+    toast(`${kind} replaced`);
+  } catch (error) { toast('Upload failed: ' + error.message, true); }
+}
+
+/* ---------- release editor (grouped by source) ---------- */
+function renderReleases() {
+  const releases = state.bundle.releases;
+  const providers = [];
+  const indexes = new Map();
+  releases.forEach((release, index) => {
+    const name = release.provider || 'Unknown';
+    if (!indexes.has(name)) { indexes.set(name, []); providers.push(name); }
+    indexes.get(name).push(index);
+  });
+  let html = `<div class="card"><h2>Download sources (${providers.length})</h2>
+    <div class="hint">A source's name is edited once and applies to all its links. Labels and versions are per link;
+      the parts of one set share a record and their labels end “part N”.</div>`;
+  if (!providers.length) html += '<div class="empty">No sources yet.</div>';
+  for (const provider of providers) {
+    const rows = indexes.get(provider).map(index => {
+      const rel = releases[index];
+      return `<tr data-index="${index}">
+        <td><input data-rel="label" value="${esc(rel.label || '')}" style="min-width:200px"></td>
+        <td><input data-rel="version" value="${esc(rel.version || '')}" style="width:90px"></td>
+        <td><input data-rel="format" value="${esc(rel.format || 'binary')}" style="width:80px"></td>
+        <td><input data-rel="url" value="${esc(rel.url || '')}" style="min-width:320px"></td>
+        <td><input data-rel="sizeBytes" type="number" value="${esc(rel.sizeBytes ?? '')}" style="width:105px"></td>
+        <td><input data-rel="setBytes" type="number" value="${esc(rel.setBytes ?? '')}" style="width:105px"></td>
+        <td><input data-rel="record" value="${esc(rel.record || '')}" style="width:120px"></td>
+        <td><button class="danger" data-del="${index}">×</button></td></tr>`;
+    }).join('');
+    html += `<div class="srccard">
+      <div class="srchead">
+        <input data-provider="${esc(provider)}" value="${esc(provider)}">
+        <span class="note">${indexes.get(provider).length} link(s)</span>
+        <span class="spacer"></span>
+        <button class="ghost" data-add="${esc(provider)}">+ Add link</button>
+        <button class="danger" data-delsrc="${esc(provider)}">Delete source</button>
+      </div>
+      <table><thead><tr><th>Label</th><th>Version</th><th>Format</th><th>URL</th>
+        <th>Size bytes</th><th>Set bytes</th><th>Record</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+  }
+  html += '<div style="margin-top:6px"><button id="addSource" class="ghost">+ Add source</button></div></div>';
+  $('#work').innerHTML = html;
+
+  document.querySelectorAll('[data-provider]').forEach(input => {
+    input.onchange = () => {
+      const old = input.dataset.provider;
+      const next = input.value.trim() || old;
+      if (next === old) return;
+      state.bundle.releases.forEach(rel => { if ((rel.provider || 'Unknown') === old) rel.provider = next; });
+      state.bundle.game.providers = [...new Set((state.bundle.game.providers || []).map(name => name === old ? next : name))];
+      scheduleSave('releases'); scheduleSave('game');
+      renderReleases();
+    };
+  });
+  document.querySelectorAll('[data-rel]').forEach(input => {
+    input.oninput = () => {
+      const index = Number(input.closest('tr').dataset.index);
+      const rel = state.bundle.releases[index];
+      rel[input.dataset.rel] = input.type === 'number' ? (input.value === '' ? null : Number(input.value)) : input.value;
+      scheduleSave('releases');
+    };
+  });
+  document.querySelectorAll('[data-del]').forEach(button => {
+    button.onclick = () => { state.bundle.releases.splice(Number(button.dataset.del), 1); scheduleSave('releases'); renderReleases(); };
+  });
+  document.querySelectorAll('[data-delsrc]').forEach(button => {
+    button.onclick = () => {
+      const name = button.dataset.delsrc;
+      if (!confirm(`Delete all links from "${name}"?`)) return;
+      state.bundle.releases = state.bundle.releases.filter(rel => (rel.provider || 'Unknown') !== name);
+      state.bundle.game.providers = (state.bundle.game.providers || []).filter(provider => provider !== name);
+      scheduleSave('releases'); scheduleSave('game');
+      renderReleases();
+    };
+  });
+  document.querySelectorAll('[data-add]').forEach(button => {
+    button.onclick = () => {
+      const stamp = Date.now();
+      state.bundle.releases.push({id: 'ed_' + stamp, provider: button.dataset.add, label: 'Base part 1',
+        format: 'binary', url: '', record: 'ed-' + stamp, volume: 'part 1'});
+      scheduleSave('releases'); renderReleases();
+    };
+  });
+  document.getElementById('addSource').onclick = () => {
+    const stamp = Date.now();
+    const name = 'New source';
+    state.bundle.releases.push({id: 'ed_' + stamp, provider: name, label: 'Base part 1', format: 'binary',
+      url: '', record: 'ed-' + stamp, volume: 'part 1'});
+    state.bundle.game.providers = [...new Set([...(state.bundle.game.providers || []), name])];
+    scheduleSave('releases'); scheduleSave('game');
+    renderReleases();
+  };
+}
+
+/* ---------- wiring ---------- */
+document.addEventListener('focusout', event => {
+  const node = event.target;
+  if (!node || !node.isContentEditable) return;
+  const value = node.textContent;
+  if (node.dataset.edit) setGameField(node.dataset.edit, value);
+  else if (node.dataset.page === 'summary') setPageField('summary', value);
+  else if (node.dataset.about != null) setAbout(Number(node.dataset.about), value);
+  else if (node.dataset.warn != null) setWarning(Number(node.dataset.warn), value);
+  else if (node.dataset.group != null) setGroupField(Number(node.dataset.group), node.dataset.gfield, value);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.target.isContentEditable) { event.preventDefault(); event.target.blur(); }
+  if ((event.metaKey || event.ctrlKey) && event.key === 's') { event.preventDefault(); saveNow(); }
+  if (event.key === 'Escape') closeSheet();
+});
+document.querySelectorAll('#tabs button[data-tab]').forEach(button => button.onclick = () => setTab(button.dataset.tab));
+$('#search').oninput = event => { state.filter = event.target.value; renderList(); };
+$('#saveBtn').onclick = saveNow;
+$('#rebuildBtn').onclick = async () => {
+  try {
+    const result = await post('/api/rebuild', {});
+    toast((result.ok ? 'Rebuilt. ' : 'Rebuild failed. ') + 'version ' + result.version + '\n' + result.output, !result.ok);
+  } catch (error) { toast('Rebuild failed: ' + error.message, true); }
+};
+$('#openBtn').onclick = () => { $('#openPath').value = state.root || ''; $('#openModal').classList.add('on'); $('#openPath').focus(); };
+$('#openCancel').onclick = () => $('#openModal').classList.remove('on');
+$('#openLoad').onclick = async () => {
+  try {
+    const info = await post('/api/open', {path: $('#openPath').value});
+    $('#openModal').classList.remove('on');
+    await loadRoot(); await loadGames();
+    state.id = null; state.bundle = null;
+    if (state.games[0]) await selectGame(state.games[0].id); else render();
+    toast(`Loaded ${info.games} games from ${info.root}`);
+  } catch (error) { toast('Open failed: ' + error.message, true); }
+};
+$('#newBtn').onclick = () => $('#newModal').classList.add('on');
+$('#newCancel').onclick = () => $('#newModal').classList.remove('on');
+$('#newCreate').onclick = async () => {
+  try {
+    const game = await post('/api/new', {id: $('#newId').value, title: $('#newTitle').value, platform: $('#newPlatform').value});
+    $('#newModal').classList.remove('on');
+    await loadGames();
+    await selectGame(game.id);
+    toast('Created ' + game.id);
+  } catch (error) { toast('Create failed: ' + error.message, true); }
+};
+function serverNotice(error) {
+  $('#work').innerHTML = `<div class="card"><h2>Start the editor server</h2>
+    <div class="note" style="margin-bottom:8px">${error ? esc(String(error)) + '. ' : ''}This page must be opened through the editor server; opened as a file it cannot read the catalogue.</div>
+    <pre style="background:#0c0e13;border:1px solid var(--line);border-radius:8px;padding:10px;white-space:pre-wrap">cd "/home/ravix/Claude/XG5 Project/03_Catalog/xg5-catalog"
+python3 tools/catalog-editor.py --port 8772</pre>
+    <div class="note" style="margin-top:8px">Then open <b>http://127.0.0.1:8772/</b></div>
+    <div class="note" style="margin-top:8px">The server also serves any other catalogue folder; use Open folder… in the header.</div></div>`;
+}
+if (location.protocol === 'file:') {
+  serverNotice('This page was opened as a local file.');
+} else {
+  loadRoot().then(loadGames).then(() => {
+    if (state.games[0]) selectGame(state.games[0].id);
+  }).catch(error => serverNotice('Cannot load catalogue: ' + error.message));
+}
+</script>
+</body>
+</html>

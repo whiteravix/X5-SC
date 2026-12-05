@@ -309,8 +309,11 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       if (path.startsWith(`${target}/`)) { moved.push(path); continue; }
       const name = path.slice(path.lastIndexOf('/') + 1);
       const dot = name.lastIndexOf('.');
-      const base = dot > 0 ? name.slice(0, dot) : name, extension = dot > 0 ? name.slice(dot) : '';
-      let destination = `${target}/${name}`, at = 2;
+      const base = dot > 0 ? name.slice(0, dot) : name;
+      // A single downloaded package carries the feed's ".binary" name; the installer needs ".pkg".
+      const extension = !/\.(pkg|fpkg)$/i.test(name) && job.state === 'installer-required' ? '.pkg'
+        : dot > 0 ? name.slice(dot) : '';
+      let destination = `${target}/${base}${extension}`, at = 2;
       while (fs.exists(destination)) destination = `${target}/${base}-${at++}${extension}`;
       try {
         fs.rename(path, destination);
@@ -336,8 +339,24 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
   // file in homebrew and the job as it was, to retry from the page or the file manager. A dump's
   // backport PKG patches the installed game for older firmware: it goes after the game, and a
   // console that refuses it (a firmware it does not target) still has the game.
+  // A file the feed named ".binary" is still a package: the installer asks for a .pkg name, so it
+  // is renamed in homebrew before the install (a job published before this fix recovers too).
+  function asPackage(path) {
+    if (!path || /\.(pkg|fpkg)$/i.test(path) || !fs.exists(path)) return path;
+    const dot = path.lastIndexOf('.');
+    const stem = dot > path.lastIndexOf('/') ? path.slice(0, dot) : path;
+    let target = `${stem}.pkg`, at = 2;
+    while (fs.exists(target)) target = `${stem}-${at++}.pkg`;
+    try {
+      fs.rename(path, target);
+      if (fs.exists(`${path}.complete`)) fs.rename(`${path}.complete`, `${target}.complete`);
+      return target;
+    } catch (error) { console.log(`[download-queue] ${path} not renamed: ${error.message}`); return path; }
+  }
+
   async function install(job) {
-    const paths = job.packages ?? [job.downloadDestination || job.artifact.destination];
+    const paths = (job.packages ?? [job.downloadDestination || job.artifact.destination]).map(asPackage);
+    if (job.packages) { job.packages = paths; job.artifact.destination = paths[0] ?? job.artifact.destination; }
     // A set carries the base game and its extras — DLC packs, backports, an original-firmware copy —
     // and the archive's order puts extras first. The base installs first; an extra the console
     // refuses (often an empty placeholder: "The file is not a PKG") never stops the rest.
@@ -502,7 +521,10 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       job.state = job.artifact.nextAction === 'shadowmount' ? 'downloaded' : job.artifact.nextAction === 'downloaded' ? 'file-downloaded' : job.artifact.nextAction;
       job.written = job.total || job.written; job.bytesPerSecond = 0;
       // A system notice, since a download of tens of GB ends long after the user left the app's screens.
-      if ((job.artifact.nextAction === 'extraction-required' || job.output) && archives) await extract(job, [job.downloadDestination]);
+      if ((job.artifact.nextAction === 'extraction-required' || job.output) && archives) {
+        await clearIncompleteExtraction(job);
+        await extract(job, [job.downloadDestination]);
+      }
       delete job.reresolved;
       // A PKG is a finished download: it moves to homebrew and the install is the person's choice.
       if (job.state === 'installer-required') await publishPackage(job);
@@ -516,6 +538,17 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
         return;
       }
       const browser = error instanceof BrowserRequired || /browser verification required/i.test(cause(error.message));
+      // A direct link (Top2's CDN) answers with a web page when it hiccups or a proxy blocks it;
+      // that host never needs a person, so the part is fetched again before asking for one.
+      const directPage = browser && job.currentSource && sourceKind(job.currentSource) === 'direct';
+      if (directPage && (job.browserRetries || 0) < 2 && job.state !== 'pausing' && !job.cancelling) {
+        job.browserRetries = (job.browserRetries || 0) + 1;
+        console.log(`[download-queue] ${job.id} answered with a page; retrying (${job.browserRetries}/2)`);
+        delete job.options;
+        if (job.parts) delete job.parts[job.partIndex].options;
+        job.state = 'queued'; job.error = ''; job.message = t('downloads.retrying');
+        return;
+      }
       // A job that failed over or re-resolves is queued again; the pump below starts it.
       const retried = job.state !== 'pausing' && !job.cancelling && browser && active.transferring && reresolve(job);
       const switched = !retried && job.state !== 'pausing' && !job.cancelling && failOver(job, error);
@@ -523,7 +556,11 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
         job.state = browser ? 'awaiting-browser' : 'failed';
         job.error ||= job.adopted && STALE_PARTIAL.test(cause(error.message)) ? ADOPTED : error.message;
         if (browser) { job.browserUrl = error.url || job.currentSource?.browserUrl || job.currentSource?.url || job.release.browserUrl || job.release.url; delete job.options;
-          if (job.parts) delete job.parts[job.partIndex].options; }
+          if (job.parts) delete job.parts[job.partIndex].options;
+          // A set that stops on a page waits for a person; say so, since it is not a failure notice.
+          // A single file from a host that outright needs a browser already opened it, so no notice.
+          if (job.parts || (job.currentSource && sourceKind(job.currentSource) === 'direct'))
+            notifications.show(t('downloads.notice.browser'), job.title); }
         else if (!job.cancelling) notifications.show(t('downloads.notice.failed'), job.title);
       }
     } finally {
@@ -646,6 +683,21 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
     return `${dir}/${target}`;
   };
 
+  // A failed extraction that ran out of space leaves a partial output folder. Freeing room and
+  // retrying starts the unpack again from those folders, so the old fragment goes first; the
+  // downloaded parts are never touched.
+  const SPACE_ERROR = /not enough (?:room|space)|no space left|ENOSPC/i;
+  async function clearIncompleteExtraction(job) {
+    if (!job.extractIncomplete) return;
+    delete job.extractIncomplete;
+    try {
+      if (job.output && fs.exists(job.output)) {
+        await fs.removeAsync(job.output);
+        console.log(`[download-queue] ${job.id}: removed the partial extraction at ${job.output}`);
+      }
+    } catch (error) { console.log(`[download-queue] ${job.id}: partial extraction stays: ${error.message}`); }
+  }
+
   async function extract(job, files, depth = 0) {
     const options = extraction(job, files);
     // While it extracts, the job's bytes count the extraction, so every progress bar, percentage and time
@@ -701,6 +753,8 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       try { result = await task.done; } finally { off(); }
       if (result.error) throw new Error(result.error);
     } catch (error) {
+      // The row's own space message is written before the engine is cancelled, so both carry it.
+      if (SPACE_ERROR.test(`${error?.message || error} ${job.error || ''}`)) job.extractIncomplete = true;
       if (await forgetPart(job, error)) downloaded.written = job.parts.reduce((sum, part) => sum+part.written, 0);
       throw error;
     } finally {
@@ -976,6 +1030,7 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       if (part.total != null) part.written = Math.min(part.written, part.total);
       job.written = job.parts.reduce((sum,item) => sum+item.written,0);
       part.completed = true;
+      delete job.browserRetries;
       // A mid-set part skips the power-cut-safe sync write: it stalls the interface for ~140 ms
       // under a full download, and the part's checkpoint holds its bytes. The set's end syncs.
       if (job.parts.every(item => item.completed)) change();
@@ -991,6 +1046,7 @@ export function createDownloadQueue({fs, downloads, http, formats, dataDir, stat
       return typeof size === 'number' && part.total != null && size < part.total;
     });
     if (short) throw new Error(`Part ${short.number} of ${job.parts.length} is incomplete. Resume to fetch it again.`);
+    await clearIncompleteExtraction(job);
     await extract(job, job.parts.map(part => part.destination));
     if (job.state === 'installer-required') await publishPackage(job);
     notifications.show(t('downloads.notice.complete'), job.title);

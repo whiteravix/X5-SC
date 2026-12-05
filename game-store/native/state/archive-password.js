@@ -17,7 +17,7 @@ export function archivePassword(release) {
   if (passwords.size) return passwords.values().next().value;
   // These hosts encrypt every archive with their own site name and never say so in the catalog. A
   // password on an unencrypted archive is ignored, so the guess is safe to carry.
-  const SITE_PASSWORDS = [['top2download', 'top2download.ir']];
+  const SITE_PASSWORDS = [['top2download', 'top2download.ir'], ['p30day', 'www.p30day.com']];
   const url = release.url || release.parts?.[0]?.sources?.[0]?.url || '';
   const site = SITE_PASSWORDS.find(([host]) => url.toLowerCase().includes(host));
   return site?.[1];

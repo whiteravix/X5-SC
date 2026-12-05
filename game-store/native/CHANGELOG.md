@@ -1,5 +1,46 @@
 # Native app changelog
 
+## 0.7.0
+
+- The catalogue now lives in an **XG5** folder on Homebrew (`/data/homebrew/XG5`, or beside the app):
+  `games.json`, its config files, `catalog/part-0..3.json` and the image pack under `Images/`. The
+  app's own `/data/XG5` keeps only queue, logs and cache.
+- Every launch opens with two choices after the video: **Update from GitHub** downloads the newest
+  catalogue into that folder and saves it for later launches, **Continue with Local** uses what is
+  there. The store never contacts GitHub at boot.
+- Images load from the image pack on disk (covers/heroes/logos); the engine accepts absolute image
+  paths, so art no longer needs the network. The pack is a separate download.
+- The ArvanCloud catalogue host is gone.
+- Release builds ship `XG5-Catalog.zip` (the XG5 folder) and `XG5-Images.zip` (its Images folder).
+
+## 0.6.2
+
+- PS5 packages install again: the installer accepted only the PS4 `\x7FCNT` header and refused every
+  PS5 `\x7FFIH` file as "not a PKG"; the archive check now recognises it too.
+- A package the feed names `.binary` is published to `homebrew/` as `.pkg`, and Install PKG renames
+  an older `.binary` before installing, so nothing needs re-downloading.
+- The Downloads row offers Install PKG for a package that was never published instead of sending
+  the person to the game page.
+- Reopening Files or a second game page no longer freezes: the ShadowMount probe returned a cached
+  boolean where every caller expected a promise.
+
+## 0.6.1
+
+- The catalog's JSON is served from an ArvanCloud bucket, so the store opens on networks that block
+  GitHub Pages; the cover art still comes from GitHub.
+
+## 0.6.0
+
+- The catalog is kept on the console: the first launch downloads it with the covers, and every
+  later launch opens the store from disk without a request. Settings has **Update catalogue**,
+  which compares the host's version and downloads only when it changed.
+- The catalog moved to the new host; cover, hero and logo addresses follow it.
+- Apps (MihawkOS, EVO Player, …) resolve their newest release straight from GitHub, so their
+  download button works on the static catalog host.
+- Each source link states its download size again; single-file releases take the feed's total.
+- The PKG flow: an extracted game's package is moved to `homebrew/` and the download counts as
+  finished; **Install PKG** is a separate choice, and the archives stay for a manual extract.
+
 ## 0.5.6
 
 - Scrolling to the last game no longer freezes: the library asked for another row batch at the end

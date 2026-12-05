@@ -113,6 +113,12 @@ test('failover lists healthy copies the app reaches by itself, never browser or 
   assert.deepEqual(fallbacks(releases, 0).map(release => release.provider), ['Archive.org', 'MediaFire']);
 });
 
+test('an unusable link is dropped without renumbering the links after it', () => {
+  const dead = {...mediafire, label: 'USA 12.xx Base - Mediafire', unavailableReason: 'This source has missing volumes.'};
+  const sections = providerSections([dead, mediafire, {...mediafire, label: 'USA 12.xx Base - Mediafire', url: 'https://www.mediafire.com/file/e'}]);
+  assert.deepEqual(sections.flatMap(section => section.items.map(item => item.index)), [1, 2]);
+});
+
 test('add-ons sort after the game under their source and never stand in for it', () => {
   const dlc = {...gofile, label: 'USA 12.xx DLC (@Pkykzhack) - Mediafire', url: 'https://www.mediafire.com/file/d', provider: 'MediaFire'};
   const bundle = {...dlc, label: 'USA 12.xx Game (v1.008.000)(DLC) - Mediafire'};

@@ -147,7 +147,10 @@ export function fallbacks(releases, selected) {
  */
 export function providerSections(releases) {
   const names = [], groups = new Map();
+  // An unusable link is dropped here, not by the caller: `index` must stay the position in the
+  // list the sheet selects from, or a dropped first link moves every later pick onto its neighbour.
   for (const {release, index} of releases.map(ranked).sort(compare)) {
+    if (release.unavailableReason) continue;
     const name = providerName(release);
     if (!groups.has(name)) { groups.set(name, []); names.push(name); }
     groups.get(name).push({release, index});

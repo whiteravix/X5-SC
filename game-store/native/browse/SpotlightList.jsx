@@ -56,7 +56,9 @@ const Item = memo(function Item({game, index, active, progress, select, hold}) {
         unlight(`spotlight:${index}`);
       }}
       onPress={() => select(index)}
-      className="relative flex-1 flex-row items-center gap-3.5 rounded-xl p-2.5 selected:bg-surface">
+      // A fixed row height: with the usual five it fills the 440 px column, and a pinned single
+      // slide stays a row instead of stretching its cover over the whole column.
+      className="relative h-[84px] flex-row items-center gap-3.5 rounded-xl p-2.5 selected:bg-surface">
       <Shine width={260} round="xl" />
       <FocusFrame round="xl" />
       <Cover game={game} style={cover} label={false} />

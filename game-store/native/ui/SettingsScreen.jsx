@@ -5,6 +5,7 @@ import {Fragment, useState} from 'react';
 import {FocusScope, ScrollView, Text, View, useIsFocused} from '@ps5-react/core';
 import {Linking} from '@ps5-react/core';
 import {chooseLanguage, languageChoice, useT} from '../i18n/index.js';
+import {catalogUpdate} from '../state/catalog.js';
 import {setDeletePackages, useDeletePackages} from '../state/package-cleanup.js';
 import {sendLogs} from '../state/log-upload.js';
 import {setBackground, spawnProblem, useBackground} from '../state/background.js';
@@ -102,6 +103,27 @@ function SendLogRow() {
   );
 }
 
+// The store's games and images are saved on the console at the first launch; this asks the host
+// whether its copy changed and downloads only then. The row's detail line says what happened.
+function UpdateCatalogRow() {
+  const t = useT();
+  const [state, setState] = useState({busy: false, result: ''});
+  const run = () => {
+    setState({busy: true, result: ''});
+    catalogUpdate().then(
+      result => setState({busy: false, result: t({
+        updated: 'settings.catalogUpdated', current: 'settings.catalogCurrent', offline: 'settings.catalogOffline',
+      }[result] || 'settings.catalogFailed')}),
+      error => setState({busy: false, result: `${t('settings.catalogFailed')}: ${error.message}`}));
+  };
+  const label = state.busy ? t('settings.catalogChecking') : t('settings.catalogUpdate');
+  return (
+    <Setting title={t('settings.catalog')} detail={state.result || t('settings.catalogDetail')}>
+      <Segment focusKey="settings:catalog" wide label={label} chosen={false} onPress={run} />
+    </Setting>
+  );
+}
+
 // A missing choice list must not take the screen (and with it the app) down: an empty row still
 // renders its title and detail, and the person can leave with Circle.
 const rows = list => (Array.isArray(list) ? list : []);
@@ -169,6 +191,7 @@ export function SettingsScreen({onBack}) {
                 <LanguageRow key={code} code={code} name={name} chosen={code === language}
                   onPress={() => chooseLanguage(code)} />
               ))}
+              <UpdateCatalogRow />
               <GitHubRow />
               <SendLogRow />
             </View>

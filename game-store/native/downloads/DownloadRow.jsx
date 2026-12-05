@@ -33,7 +33,9 @@ function primary(job, run, openGame) {
   if (state === 'failed') return {icon: 'download', label: 'downloads.action.retry', onPress: () => run('resume')};
   if (state === 'awaiting-browser') return {icon: 'play', label: 'downloads.action.continueOnPage', onPress: openGame};
   // A finished PKG waits in homebrew for the person's install; an image asks ShadowMount to scan.
-  if (state === 'downloaded' && job.packages?.length)
+  // `installer-required` is a package the route step has not published yet (an older job, or a
+  // feed name that stayed ".binary"): Install renames it to .pkg and hands it to the console.
+  if (state === 'installer-required' || (state === 'downloaded' && job.packages?.length))
     return {icon: 'download', label: 'downloads.action.installPkg', onPress: () => run('install')};
   if (state === 'downloaded') return {icon: 'circleCheck', label: 'downloads.action.install', onPress: () => run('register')};
   return {icon: 'chevronRight', label: 'downloads.action.gamePage', onPress: openGame};

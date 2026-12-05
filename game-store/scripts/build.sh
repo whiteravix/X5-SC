@@ -61,6 +61,13 @@ cp "$stage/XG5-PPSA07070.exfat.zip" "$BUILDS/XG5-PPSA07070-$VERSION.exfat.zip"
 # The name the in-app updater looks for among a release's assets, so it is the one to upload.
 cp "$stage/XG5-PPSA07070.exfat.zip" "$BUILDS/XG5-PPSA07070.exfat.zip"
 
+# The catalogue the app reads from Homebrew, and the image pack as its own download. They stay out
+# of the app zip: the console's updater accepts an asset holding exactly one .exfat.
+echo "== catalogue folder"
+node "$CATALOG/tools/make-xg5-package.mjs" --out "$stage/catalog"
+cp "$stage/catalog/XG5-Catalog.zip" "$BUILDS/XG5-Catalog.zip"
+[[ -f "$stage/catalog/XG5-Images.zip" ]] && cp "$stage/catalog/XG5-Images.zip" "$BUILDS/XG5-Images.zip"
+
 echo "== done: $VERSION"
-sha256sum "$BUILDS/XG5-PPSA07070.exfat.zip" "$IMAGE"
-echo "upload: XG5-PPSA07070.exfat.zip as the release asset, tag v$VERSION, marked latest"
+sha256sum "$BUILDS/XG5-PPSA07070.exfat.zip" "$IMAGE" "$BUILDS/XG5-Catalog.zip"
+echo "upload: XG5-PPSA07070.exfat.zip, XG5-Catalog.zip (and XG5-Images.zip), tag v$VERSION"

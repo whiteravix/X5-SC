@@ -3,7 +3,7 @@
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 import {memo, useState} from 'react';
 import {View, ScrollView, FocusScope} from '@ps5-react/core';
-import {reloadCatalog} from '../state/catalog.js';
+import {requestCatalogPrompt} from '../state/catalog.js';
 import {StoreFreeze} from '../state/store.jsx';
 
 import {useFavoriteAction} from '../ui/GameCard.jsx';
@@ -33,10 +33,12 @@ function Footer() {
 // page. The header is reached only by Up from the spotlight, through its explicit nextFocusUp.
 // The spotlight's anchor includes the top padding, so it scrolls back to 0.
 const Sections = memo(function Sections({onOpenFilters}) {
-  // Square on any card favorites its game, without opening it; L3 refetches the catalog from GitHub.
+  // Square on any card favorites its game, without opening it; L3 reloads the catalogue: the same
+  // Update question the launch asks, forced, so it downloads even when the versions match and
+  // clears the image cache.
   const favorite = useFavoriteAction();
   const onAction = action => {
-    if (action === 'l3') { void reloadCatalog(); return true; }
+    if (action === 'l3') { requestCatalogPrompt(true); return true; }
     return favorite(action);
   };
   return (

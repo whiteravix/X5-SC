@@ -178,11 +178,15 @@ if (existsSync(configPath)) {
 const fontConfig = config.fonts || {};
 const imageConfig = config.images || {};
 
+// An image override is matched by its name; a key ending in `*` matches every name with that
+// prefix (`'intro-*': {format: 'rgb565'}` sizes a whole frame sequence with one entry).
+const imageFormat = name => imageConfig[name]?.format
+  ?? Object.entries(imageConfig).find(([key]) => key.endsWith('*') && name.startsWith(key.slice(0, -1)))?.[1]?.format;
 const fontJobs = resolveFontJobs(fonts, fontConfig, usedSizes.sizes);
 const imageJobs = [...images.entries()].map(([name, path]) => ({
   path,
   name,
-  format: imageConfig[name]?.format,
+  format: imageFormat(name),
 }));
 
 const summary = bakeAssets({

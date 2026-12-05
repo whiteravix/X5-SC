@@ -10,26 +10,21 @@
 export const NOTICE = {
   warning: {
     en: [
-      'Warning: XG5 is an unofficial project. It is not affiliated with Sony or XG5.',
+      'Warning: XG5 is an unofficial project and is not affiliated with Sony.',
+      'This project is based on the Overdrive store. It is designed for Iranian users only,',
+      'with local servers and easier downloads.',
       'You are responsible for what you download.',
     ],
     fa: [
-      'هشدار: XG5 یک پروژهٔ غیررسمی است و وابسته به سونی یا XG5 نیست.',
-      'مسئولیت آنچه دانلود می‌کنید بر عهدهٔ خودتان است.',
+      'هشدار: XG5 یک پروژه شخصی و غیررسمی است و وابسته به Sony نیست.',
+      'این لانچر بر اساس و با کمک پروژه Overdrive ساخته شده.',
+      'این فروشگاه برای کاربران ایرانی با لینک‌های داخلی برای راحتی و سرعت بهتر طراحی شده.',
+      'با معرفی این پروژه از ما حمایت کنید. مسئولیت آنچه دانلود می‌کنید بر عهده خودتان است.',
     ],
   },
   body: {
-    en: [
-      'This store project was referenced by XG5 and XG5 was made for Iranian users',
-      'with local servers for easier Downloads.',
-    ],
-    // The first paragraph was one 377-byte sentence, which cut off after "جهت آ".
-    fa: [
-      'این فروشگاه رایگان می‌باشد با کمک و استفاده از پروژه XG5 ساخته شده',
-      'و XG5 برای کاربران ایرانی با لینک و سرور های داخلی از سایت های معتبر',
-      'جهت آسانی دانلود طراحی شده.',
-      'با معرفی پروژه به دوستان خود از ما حمایت کنید.',
-    ],
+    en: [],
+    fa: [],
   },
   link: 'github.com/Xavirplay/XG5',
   linkFa: 'لینک گیت هاب پروژه',

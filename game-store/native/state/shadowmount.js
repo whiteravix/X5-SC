@@ -16,9 +16,11 @@ export function createShadowMountProbe({http, now}) {
   let checkedAt = -Infinity;
   let answer;
   let pending;
+  // Always a promise: callers use `.then`, and a reused answer returned as a plain boolean made
+  // every screen opened within the TTL throw "TypeError: not a function".
   return () => {
     if (pending) return pending;
-    if (answer !== undefined && now() - checkedAt < TTL_MS) return answer;
+    if (answer !== undefined && now() - checkedAt < TTL_MS) return Promise.resolve(answer);
     checkedAt = now();
     pending = http.request('http://127.0.0.1:10101/api/v1/version', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}', maxBytes: 64*1024,

@@ -13,6 +13,7 @@ import {URLDialog} from '../downloads/URLDialog.jsx';
 import {OptionsSheet} from './OptionsSheet.jsx';
 import {DownloadSheet} from './DownloadSheet.jsx';
 import {ConfirmDialog} from './ConfirmDialog.jsx';
+import {WarningDialog} from './WarningDialog.jsx';
 import {GameHero} from './GameHero.jsx';
 import {InstallToast, TOAST_MS} from './InstallToast.jsx';
 import {ShotViewer} from './ShotViewer.jsx';
@@ -68,7 +69,7 @@ export function GameScreen({game, download, onBack, onOpenGame}) {
   const [artReady, setArtReady] = useState(false);
   const [, setDataVersion] = useState(0);
   const {focusLater} = useNavActions();
-  const Dialog = {download: DownloadSheet, options: OptionsSheet, confirm: ConfirmDialog}[dialog?.kind] ?? URLDialog;
+  const Dialog = {download: DownloadSheet, options: OptionsSheet, confirm: ConfirmDialog, warning: WarningDialog}[dialog?.kind] ?? URLDialog;
   const related = relatedGames(game);
   // A blank catalog paragraph would still take a line and a gap.
   const about = game.about.filter(text => text.trim());

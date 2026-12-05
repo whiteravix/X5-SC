@@ -101,6 +101,18 @@ test('browser verification persists, does not block the next job and accepts a f
   assert.equal(f.tasks[1].options.rejectHtml, true);
 });
 
+test('a package the feed names .binary is published to homebrew as a .pkg', async () => {
+  const f = fixture();
+  f.queue.enqueue(game, {...release, id: 'pkgbin', format: 'pkg', filename: 'game.binary'}, '/data');
+  f.files.set('/data/game.binary', 'bytes');
+  f.tasks[0].resolve({written: 100});
+  await settle();
+  const job = f.queue.snapshot()[0];
+  assert.equal(job.state, 'downloaded');
+  assert.deepEqual(job.packages, ['/data/homebrew/game.pkg']);
+  assert.equal(f.files.has('/data/game.binary'), false);
+});
+
 test('queue persists progress, continues across screens and serializes releases', async () => {
   const f = fixture();
   const id = f.queue.enqueue(game, release, '/data');
@@ -1002,6 +1014,42 @@ test('one multipart job downloads its ordered parts, then extracts, and only the
  finishExtract({});await settle();
  assert.equal(queue.snapshot()[0].state,'extracted');assert.equal(queue.snapshot()[0].written,200);
  assert.equal(queue.awake,false);
+});
+
+test('a space-failed extraction retries from the kept parts and drops only the partial output', async () => {
+  const f = fixture();
+  const calls = [];
+  f.dependencies.archives = {inspect: () => ({kind: '', refusal: ''}), extract(options) {
+    let resolve, reject;
+    const done = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+    done.catch(() => {});
+    calls.push({options, resolve, reject});
+    return {done, subscribe: () => () => {}, cancel() {}};
+  }};
+  const queue = createDownloadQueue(f.dependencies);
+  const set = {id: 'set', filename: 'game-set', format: 'archive-set',
+    parts: [1, 2].map(number => ({number, sources: [{...release, id: `part${number}`, filename: `part${number}.bin`, format: 'binary'}]}))};
+  queue.enqueue(game, set, '/data'); await settle();
+  f.tasks[0].listener({state: 'downloading', written: 100, total: 100}); f.tasks[0].resolve({written: 100}); await settle();
+  f.tasks[1].listener({state: 'downloading', written: 100, total: 100}); f.tasks[1].resolve({written: 100}); await settle(); await settle();
+  // The volumes are on the drive: the fixture's download mock does not write files itself.
+  for (const task of f.tasks) f.files.set(task.options.destination, 'volume');
+  assert.equal(calls.length, 1);
+  // The unpack dies of space after writing part of the output.
+  const output = calls[0].options.destination;
+  f.files.set(`${output}/partial.rar`, 'partial');
+  calls[0].resolve({error: 'Not enough room to extract'});
+  await settle(); await settle();
+  assert.equal(queue.snapshot()[0].state, 'failed');
+  assert.equal(f.files.has(`${output}/partial.rar`), true);
+  // Room is freed: Retry re-extracts the same parts and removes the fragment first.
+  queue.resume(queue.snapshot()[0].id); await settle(); await settle(); await settle(); await settle();
+  assert.equal(queue.snapshot()[0].state, 'extracting');
+  assert.equal(calls.length, 2);
+  assert.equal(f.files.has(`${output}/partial.rar`), false);
+  assert.deepEqual(calls[1].options.sources, calls[0].options.sources);
+  calls[1].resolve({}); await settle();
+  assert.equal(queue.snapshot()[0].state, 'extracted');
 });
 
 test('a set that unpacks into a single 7z extracts it there and publishes the game', async () => {

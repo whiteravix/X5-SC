@@ -7,7 +7,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {Http} from '@ps5-react/core';
-import {REMOTE_BASE} from './catalog.js';
 import {apps, latestUrl, loadApps} from './apps.js';
 
 test('the apps feed loads and each app resolves to its newest asset', async () => {
@@ -23,13 +22,16 @@ test('the apps feed loads and each app resolves to its newest asset', async () =
     // One app's lookup fails, which leaves its redirect link in place.
     if (requested.includes('mihawk')) return {ok: false, status: 500};
     return {ok: true, status: 200, json: async () => ({
-      url: 'https://github.com/sainsaji/EVO-PLAYER-PS5/releases/download/v1/x.ffpfsc', version: 'v1'})};
+      tag_name: 'v1',
+      assets: [{name: 'EVOPlayer-v1-PPSA99039.ffpfsc',
+        browser_download_url: 'https://github.com/sainsaji/EVO-PLAYER-PS5/releases/download/v1/x.ffpfsc'}],
+    })};
   };
   assert.equal(await loadApps(), true);
   // The site's own copy is a CDN hit; the admin function is only the fallback.
   assert.match(calls[0], /\/apps\.json$/);
   assert.deepEqual(apps().map(app => app.id), ['evo-player', 'mihawkos']);
-  // A resolved asset skips the redirect chain; an app whose lookup failed keeps the redirect link.
+  // A resolved asset skips the redirect chain; an app whose lookup failed has no dead link.
   assert.match(latestUrl(apps()[0]), /releases\/download\/v1\/x\.ffpfsc$/);
-  assert.equal(latestUrl(apps()[1]), `${REMOTE_BASE}/api/latest?repo=mihawk-99%2FPS5_MihawkOS`);
+  assert.equal(latestUrl(apps()[1]), '');
 });

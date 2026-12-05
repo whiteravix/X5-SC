@@ -16,7 +16,10 @@ test('a recent answer is reused instead of probing again', async () => {
   const f = fixture(() => ({ok: true}));
   assert.equal(await f.probe(), true);
   f.advance(29_000);
-  assert.equal(await f.probe(), true);
+  // The reused answer is still a promise: screens call `.then` on it.
+  const cached = f.probe();
+  assert.equal(typeof cached.then, 'function');
+  assert.equal(await cached, true);
   assert.deepEqual(f.calls, ['http://127.0.0.1:10101/api/v1/version']);
   f.advance(1_000);
   await f.probe();

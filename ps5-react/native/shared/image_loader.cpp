@@ -134,6 +134,25 @@ struct Bytes {
 };
 using Body = std::shared_ptr<const Bytes>;
 
+// An absolute path is an image on this console (the catalogue's image pack), never a URL.
+bool is_local(const std::string& source) { return !source.empty() && source[0] == '/'; }
+
+Body read_local(const std::string& path) {
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (!file) return nullptr;
+  std::fseek(file, 0, SEEK_END);
+  const long length = std::ftell(file);
+  std::fseek(file, 0, SEEK_SET);
+  if (length <= 0 || static_cast<std::size_t>(length) > kMaxEncodedBytes) { std::fclose(file); return nullptr; }
+  auto bytes = std::make_shared<Bytes>();
+  if (!bytes->reserve(static_cast<std::size_t>(length))) { std::fclose(file); return nullptr; }
+  const std::size_t read = std::fread(bytes->data, 1, static_cast<std::size_t>(length), file);
+  std::fclose(file);
+  if (read != static_cast<std::size_t>(length)) return nullptr;
+  bytes->size = read;
+  return bytes;
+}
+
 // Telemetry for the host's memory log. Counters are atomics; origins are guarded by their mutex.
 struct Counters {
   std::atomic<std::uint64_t> loads{0}, decoded_hits{0}, encoded_hits{0}, disk_hits{0}, fetches{0}, decodes{0},
@@ -452,7 +471,9 @@ public:
 
 private:
   static constexpr char kMagic[8] = {'P', '5', 'R', 'I', 'M', 'G', '0', '1'};
-  static constexpr std::int64_t kMaxAgeSeconds = 7 * 24 * 3600;
+  // A catalogue app draws the same art for months. Replacing art must change its URL (the catalogue
+  // adds `?v=...` for that), or consoles keep the old picture for this long.
+  static constexpr std::int64_t kMaxAgeSeconds = 365 * 24 * 3600;
   struct Header { char magic[8]; std::int64_t fetched; std::uint32_t url_size, reserved; };
   struct File { std::string name; std::size_t size; std::int64_t used; };
 
@@ -733,6 +754,11 @@ private:
 
   // Fetch thread: serves the entry from cached bytes, joins a transfer of its URL, or starts one.
   void start_fetch(EntryPtr entry, unsigned& active) {
+    if (is_local(entry->url)) {
+      if (Body body = read_local(entry->url)) { decode_later({std::move(entry)}, body); return; }
+      fail(entry, "cannot read the local image");
+      return;
+    }
     if (auto body = cached(entry->url)) { ++counters.encoded_hits; decode_later({std::move(entry)}, body); return; }
     if (auto body = disk_.read(entry->url)) {
       ++counters.disk_hits;
@@ -921,7 +947,7 @@ private:
         const Clock::time_point deferred{Clock::duration{deferred_until.load()}};
         for (auto it = fetches_.begin(); it != fetches_.end() && encoded_bytes < kEncodedBudget;) {
           Entry& e = **it;
-          const bool cached = held(e.url) || disk_.has(e.url);
+          const bool cached = held(e.url) || is_local(e.url) || disk_.has(e.url);
           const auto wait = std::max(e.retry_at, cached ? Clock::time_point{} : std::max(e.dwell_until, deferred));
           if (wait > now) { due = std::min(due, wait); ++it; continue; }
           if (!cached && active + networked >= connections) { ++it; continue; }

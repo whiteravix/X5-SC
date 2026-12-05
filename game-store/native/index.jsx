@@ -11,7 +11,8 @@ import {DownloadsScreen} from './downloads/DownloadsScreen.jsx';
 import {FilesScreen} from './files/FilesScreen.jsx';
 import {GameScreen} from './game/index.jsx';
 import {SearchScreen} from './search/index.jsx';
-import {activeNotice, getGame, loadRemoteCatalog, loadRemoteConfig, prefetchCatalogBundle, setNoticeVersion} from './state/catalog.js';
+import {activeNotice, getGame, loadRemoteCatalog, loadRemoteConfig, onCatalogPromptRequest,
+  onRestartPending, restartPendingNow, setNoticeVersion} from './state/catalog.js';
 import {migrate} from './state/migrate.js';
 import {startPresence} from './state/presence.js';
 import {startScheduler} from './state/scheduler.js';
@@ -19,13 +20,15 @@ import {downloadQueue} from './state/downloads.js';
 import {applySpeedLimit} from './state/speed-limit.js';
 import {NavProvider, useIsImmersive, useNavActions, useNavState} from './state/nav.jsx';
 import {StoreFreeze, StoreProvider} from './state/store.jsx';
-import {startWebPayload} from './state/web-payload.js';
 import {Button} from './ui/Button.jsx';
 import {Header} from './ui/Header.jsx';
 import {SettingsScreen} from './ui/SettingsScreen.jsx';
 import {Legend} from './ui/Legend.jsx';
 import {Notice} from './ui/Notice.jsx';
+import {CatalogUpdatePrompt} from './ui/CatalogUpdatePrompt.jsx';
+import {RestartDialog} from './ui/RestartDialog.jsx';
 import {UpdateDialog} from './ui/UpdateDialog.jsx';
+import {VideoIntro} from './ui/VideoIntro.jsx';
 import {useInterfaceHaptics} from './ui/haptics.js';
 import {useInterfaceSounds} from './ui/sounds.js';
 import {VERSION} from './version.js';
@@ -91,6 +94,15 @@ function App() {
   const [loaded, setLoaded] = useState(null);
   const [noticed, setNoticed] = useState(false);
   const [notice, setNotice] = useState(null);
+  // The startup clip plays once per launch, over whatever is below it.
+  const [intro, setIntro] = useState(true);
+  // Set once Update catalogue has replaced the catalogue: the dialog has no way out but a restart.
+  const [restart, setRestart] = useState(restartPendingNow());
+  useEffect(() => onRestartPending(() => setRestart(true)), []);
+  // The update question follows the startup clip, once per launch; L3 opens it again, forced.
+  const [catalogPrompt, setCatalogPrompt] = useState(false);
+  const [promptForce, setPromptForce] = useState(false);
+  useEffect(() => onCatalogPromptRequest(force => { setPromptForce(force); setCatalogPrompt(true); }), []);
   const {top} = useNavState();
   const onBrowse = top.name === 'browse';
   const key = top.name === 'game' ? `game:${top.id}` : top.name;
@@ -116,18 +128,22 @@ function App() {
       // the engine's request queue. The text overrides and the notice follow it — they change
       // labels, not whether the store can open — and presence waits until both are done.
       setNoticeVersion(VERSION);
-      loadRemoteCatalog().then(ok => {
-        if (!cancelled) setLoaded(ok);
-        console.log(ok ? '[catalog] ready' : '[catalog] unavailable; retry offered');
-      }).catch(error => console.log(`[catalog] failed: ${error.message}`)).then(() => {
+      // The owner's edits and text overrides come first: the catalogue is patched with them as it
+      // loads, so a saved catalogue carries them on every later launch.
+      loadRemoteConfig().then(config => {
+        if (!cancelled) applyRemoteStrings(config.strings);
+        console.log('[config] ready');
+      }).catch(error => console.log(`[config] unavailable: ${error.message}`)).then(() => {
         if (cancelled) return;
-        return loadRemoteConfig().then(config => {
-          if (cancelled) return;
-          applyRemoteStrings(config.strings);
-          setNotice(activeNotice());
-          console.log('[config] ready');
-        }).catch(error => console.log(`[config] unavailable: ${error.message}`));
-      }).then(() => { if (!cancelled) startPresence(); });
+        return loadRemoteCatalog().then(ok => {
+          if (!cancelled) setLoaded(ok);
+          console.log(ok ? '[catalog] ready' : '[catalog] unavailable; retry offered');
+        }).catch(error => console.log(`[catalog] failed: ${error.message}`));
+      }).then(() => {
+        if (cancelled) return;
+        setNotice(activeNotice());
+        startPresence();
+      });
       // The queue failing to build must not take the launch down; the panel shows the reason instead.
       try {
         const queue = downloadQueue();
@@ -142,19 +158,6 @@ function App() {
     setLoaded(null);
     loadRemoteCatalog().then(ok => setLoaded(ok));
   }, []);
-  // The merged catalogue downloads once per version, long after the first screen: its parts make
-  // every game page local, but the store must open before they compete for the request queue.
-  useEffect(() => {
-    if (loaded !== true) return undefined;
-    const id = setTimeout(() => { prefetchCatalogBundle().catch(() => {}); }, 12000);
-    return () => clearTimeout(id);
-  }, [loaded]);
-  // The web payload starts once the store has opened; it serves the console's LAN address.
-  useEffect(() => {
-    if (loaded !== true) return undefined;
-    const id = setTimeout(() => { startWebPayload().catch(() => {}); }, 5000);
-    return () => clearTimeout(id);
-  }, [loaded]);
   if (!noticed) {
     // The notice comes before the store: it says who the project is.
     return (
@@ -164,6 +167,24 @@ function App() {
     );
   }
   if (loaded === null) return <View className="w-screen h-screen bg-canvas" />;
+  // Without a catalogue the video and the question still play: Update from GitHub can fetch one, and
+  // Continue with Local then reports what is missing instead of hiding the choice.
+  const overlayOnly = !loaded && (intro || catalogPrompt);
+  const finishPrompt = updated => {
+    setCatalogPrompt(false);
+    if (!updated) return;
+    setLoaded(null);
+    loadRemoteConfig().then(config => applyRemoteStrings(config.strings)).catch(() => null)
+      .then(() => loadRemoteCatalog()).then(ok => setLoaded(ok));
+  };
+  if (overlayOnly) {
+    return (
+      <View className="w-screen h-screen bg-canvas" style={{direction: rtl ? 'rtl' : 'ltr'}}>
+        {intro ? <VideoIntro onDone={() => { setIntro(false); setPromptForce(false); setCatalogPrompt(true); }} /> : null}
+        {catalogPrompt ? <CatalogUpdatePrompt force={promptForce} onDone={finishPrompt} /> : null}
+      </View>
+    );
+  }
   if (!loaded) return <View className="w-screen h-screen bg-canvas"><CatalogFailed onRetry={retry} /></View>;
   // Screens swap instantly and their own blocks stagger in: a full-screen slide repaints the whole
   // screen every frame (about 19 ms of raster at 1080p on an M4, so 30 fps), while the staggered
@@ -188,6 +209,9 @@ function App() {
         {immersive ? null : <Legend screen={top.name} />}
         <UpdateDialog />
       </Header>
+      {intro && !catalogPrompt && !restart ? <VideoIntro onDone={() => { setIntro(false); setPromptForce(false); setCatalogPrompt(true); }} /> : null}
+      {catalogPrompt && !restart ? <CatalogUpdatePrompt force={promptForce} onDone={finishPrompt} /> : null}
+      {restart ? <RestartDialog /> : null}
     </View>
   );
 }

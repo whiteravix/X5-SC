@@ -1,74 +1,94 @@
-# Building XG5 from this repository
+# XG5 — build and edit
 
-This repository holds the app, the engine and the payload SDK. It is enough to build
-`PPSA07070` on any Linux x86_64 machine with the prerequisites below — nothing from the
-author's computer is needed.
+This repository is the complete source a machine needs to build the XG5 store (PPSA07070) and
+edit it. It is private. Nothing here is published automatically.
 
 ## Layout
 
-```
-game-store/          the app (native/, web/, landing/, scripts/)
-ps5-react/           the engine (native/, runtime/, tools/, docs/, patches/)
-ps5-react/.deps/sdk/ the PS5 payload SDK, with bin/prospero-clang
-04_Releases/builds/  where build.sh writes its artifacts
-```
-
-`overdrive-catalog/` is **not** in this repository (it holds catalog data and real links).
-Clone it beside `game-store/`, or point `OVERDRIVE_CATALOG_DIR` at it. `build.sh` stops with
-"no catalog at …" without it. Only `store/games.json` is read by the build.
-
-## Prerequisites
-
-| Item | Notes |
+| folder | what it is |
 |---|---|
-| Linux x86_64, bash, git | |
-| Node.js ≥ 18 | tests and `npm run build` |
-| Python 3 | engine tools |
-| zip | packaging the image |
-| clang/LLVM **18** | **not 19** — clang 19 produces a SELF that crashes on the console. Either install (`clang-18 llvm-18 lld-18 libclang-common-18-dev libclang-cpp18 libllvm18`) or use a private copy and set `PS5_LLVM` to its `bin` directory |
-| sudo **or** docker | only for the exFAT image step (it mounts the image) |
+| `game-store/` | the app: `native/` (JSX/JS), `scripts/build.sh`, both exFAT makers, `.claude/skills` |
+| `ps5-react/` | the engine (runtime, native host, bundler, tests); `.deps/sdk` is the pinned PS5 payload SDK |
+| `catalog/` | the catalogue **build inputs**: `games.json`, `features/config/notices/edits.json`, `data/catalog/part-0..3.json`, `data/catalog-version.json`, `data/releases/`, `data/pages/`, and its tools |
+| `catalog-tools/` | the scrape importers (`import-scrapes.mjs`, discovery/scrape scripts) |
+| `catalog-editor/` | the local catalogue editor (`catalog-editor.py` + `.html`) |
+| `anyps5/` | desktop harness that runs a built exFAT image (`launch.sh`) |
+| `docs/` | project notes |
 
-The SDK is already in the repo. The rest of the engine's dependencies (ports, fonts,
-React, QuickJS) are downloaded during the build from the pinned URLs and SHA-256 hashes in
-`ps5-react/dependencies.lock.json`, so the build machine needs network access to GitHub.
-
-## Environment
-
-```sh
-export PS5_PAYLOAD_SDK=~/xg5-sdk          # space-free path; build.sh copies the repo SDK here
-export PS5_LLVM=~/.local/llvm18/bin       # clang 18 bin directory (default if unset)
-export OVERDRIVE_CATALOG_DIR=~/overdrive-catalog
-```
-
-`PS5_REACT_DIR` defaults to `../ps5-react` from `game-store/`, which is the layout above.
+Not included: `04_Releases/builds` (binaries), scraped site data, reference material, `node_modules`, `.build`, `dist`, LLVM. Art folders are included under `catalog/`.
 
 ## Build
 
+Linux x86_64, bash, git, node ≥18, python3, zip, sudo (the exFAT step mounts a loop device), and
+**LLVM/clang 18** (19 produces a SELF that crashes on the console). Network is needed on the first
+build (npm packages and the pinned SDK/ports).
+
 ```sh
-cd game-store
-./scripts/build.sh
+PS5_LLVM=$HOME/.local/llvm18/bin \
+PS5_REACT_DIR="$PWD/ps5-react" \
+OVERDRIVE_CATALOG_DIR="$PWD/catalog" \
+./game-store/scripts/build.sh
 ```
 
-It runs every `*.test.mjs`, builds the title with the SDK, verifies the ELF/SELF and ZIP,
-makes the 64 KiB-cluster exFAT image, and writes to `../04_Releases/builds/`:
+`build.sh` runs the app tests, builds the engine and PS5 title, verifies it, writes the exFAT image
+and zip into `04_Releases/builds` of the surrounding project (or adjust `BUILDS`), then runs
+`catalog/tools/make-xg5-package.mjs` to produce `XG5-Catalog.zip` and, when the art folders are
+present, `XG5-Images.zip`.
 
-- `XG5-PPSA07070-<version>.exfat`
-- `XG5-PPSA07070.exfat.zip` (the asset name the in-app updater looks for)
+`PS5_PAYLOAD_SDK` must be a space-free path; if it is not set the script copies `ps5-react/.deps/sdk`
+to `$HOME/xg5-sdk`. Versions live in `game-store/native/version.js`; the changelog beside it.
 
-Checks worth knowing:
+## Catalogue model (0.7.0+)
 
-- `xxd -s 24 -l 4 ps5-react/dist/PPSA07070/relauncher.elf` must read `68030000`.
-- The build stops at the first failing step; `build.sh` prints the failing command.
+The app no longer keeps the catalogue in its data folder. It reads an `XG5` folder from Homebrew:
 
-## exFAT without sudo
+```
+/data/homebrew/XG5/
+  games.json  features.json  config.json  notices.json  edits.json
+  catalog/part-0..3.json  catalog/version
+  Images/covers|heroes|logos/<title-id>.(jpg|png)
+```
 
-`scripts/make-exfat.sh` mounts the image and needs root. Alternatives in the same folder:
+At launch, after the video, it offers **Update from GitHub** (downloads JSON, parts and every
+cover/hero/logo from https://whiteravix.github.io/XCat5 into that folder) or **Continue with Local**
+(and **Later** to dismiss). No network is used at boot. The console's image loader accepts absolute
+file paths for the image pack.
 
-- `make-exfat-docker.sh` — runs the same maker in a `--privileged` Debian container.
-- `make-exfat-linux.sh` — no-root path for environments that allow `mkfs.exfat` only.
+The GitHub catalogue host is the `whiteravix/XCat5` repository (GitHub Pages). The art folders are
+not in this backup; fetch them from that repository or use a release's `XG5-Images.zip`. Arvan is no
+longer used.
 
-## The catalog the app reads
+## Editing the catalogue
 
-The app fetches its live catalog at startup from `REMOTE_BASE` (`native/state/catalog.js`,
-XOR-packed). It currently points at `https://xcat5.wikigames.ir`. The catalog repository is
-built separately; this repository does not contain it.
+- `catalog/tools/build-catalog-parts.mjs` merges `games.json` + `data/releases|pages` into
+  `data/catalog/part-N.json` and stamps `data/catalog-version.json`.
+- `catalog/tools/import-scrapes.mjs --dry` parses the four site scrape folders and reports what it
+  would write; without `--dry` it rewrites releases and `games.json`. Scrape roots are env overrides.
+- `catalog/tools/make-xg5-package.mjs --out <dir>` builds the `XG5/` folder and the two zips.
+- `catalog-editor/catalog-editor.py --catalog catalog --port 8772` is the local preview/editor
+  (game pages, release sources, adding games, art uploads). It keeps its backups outside the
+  catalogue folder.
+
+## Testing
+
+- App: every `game-store/native/**/*.test.mjs` (`build.sh` runs them).
+- Engine JS: `node --test $(find ps5-react/runtime ps5-react/tools -name '*.test.mjs')`.
+  `npm test` in `ps5-react` also builds the macOS-only desktop preview and fails on Linux; that is
+  expected and not a build input.
+- No automated test runs on a real console; testers cover that.
+
+## Running a build locally
+
+```sh
+anyps5/launch.sh "$PWD/../04_Releases/builds/XG5-PPSA07070-0.7.0.exfat"
+```
+
+The launcher reads the bundle's `var VERSION = "x.y.z"` from eboot and converts the image into
+`runs/v<version>/` before starting it. It needs an X11 display.
+
+## Standing rules
+
+- Do not publish a release, push the public `game-store`/`ps5-react` repositories, or upload builds
+  unless the owner asks.
+- Catalogue edits may be pushed to `whiteravix/XCat5` after a build.
+- Keep the app and engine Apache/GPL notices: see each tree's `LICENSE`/`NOTICE` files.

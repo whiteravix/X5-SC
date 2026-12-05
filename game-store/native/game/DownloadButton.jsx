@@ -100,10 +100,18 @@ export function DownloadButton({game, start, onDownloaded, nextDown, onRequestDi
   // this page's version selects it; the sheet's own Download button starts it.
   const {openEditionDownload, focusLater, push} = useNavActions();
   const editions = editionsOf(game);
+  // A game the catalog warns about asks once per page visit; its dialog's Download button stays
+  // dead until the box is ticked.
+  const warned = useRef(false);
   const advance = () => {
     // Out of space the sheet still opens: the links and the space box are what the person needs to
     // see. Only a real job state (paused, failed, waiting for a link) goes straight to recovery.
     if (status !== 'idle' && download.status !== 'idle') { begin(); return; }
+    if (game.warning && !warned.current) {
+      onRequestDialog({kind: 'warning', title: game.title, warning: game.warning, from: mainFocus,
+        onAccept: () => { warned.current = true; advance(); }});
+      return;
+    }
     onRequestDialog({kind: 'download', title: game.title, editions, current: game.id, releases, selected, from: mainFocus,
       space: {after: unpacked || release?.sizeBytes || 0, need, free: free[storage], drive: driveName(roots[storage]), extracts: unpacks, short: lacking,
         advice: lacking ? spaceAdvice(roots, free, storage, need) : undefined},

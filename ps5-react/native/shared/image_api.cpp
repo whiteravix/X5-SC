@@ -53,9 +53,12 @@ JSValue load(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
   if (!text) return JS_EXCEPTION;
   std::string url(text, size);
   JS_FreeCString(ctx, text);
-  if (!(url.starts_with("https://") || url.starts_with("http://")) || url.size() > 8192 ||
+  // The catalogue's image pack lives on the console: an absolute path is a local file, not a URL.
+  const bool remote = url.starts_with("https://") || url.starts_with("http://");
+  const bool local = url.starts_with('/') && url.find("..") == std::string::npos;
+  if ((!remote && !local) || url.size() > 8192 ||
       url.find_first_of(std::string("\r\n\0", 3)) != std::string::npos)
-    return JS_ThrowTypeError(ctx, "image.load %s: expected an http:// or https:// URL (at most 8192 bytes)", url.c_str());
+    return JS_ThrowTypeError(ctx, "image.load %s: expected an http(s) URL or an absolute path (at most 8192 bytes)", url.c_str());
   int width = 0, height = 0, fit = 0;
   if (JS_ToInt32(ctx, &width, argv[1]) || JS_ToInt32(ctx, &height, argv[2]) || JS_ToInt32(ctx, &fit, argv[3]))
     return JS_EXCEPTION;

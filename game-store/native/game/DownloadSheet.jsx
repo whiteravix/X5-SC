@@ -4,7 +4,7 @@
 import {useEffect, useMemo, useState} from 'react';
 import {Http, Text, View, useIsFocused} from '@ps5-react/core';
 import {t, useT, useLocale} from '../i18n/index.js';
-import {formatBytes, formatSize} from '../state/catalog.js';
+import {formatBytes} from '../state/catalog.js';
 import {Button} from '../ui/Button.jsx';
 import {FocusRing} from '../ui/FocusRing.jsx';
 import {Icon} from '../ui/Icon.jsx';
@@ -27,17 +27,12 @@ function versionsFor(editions, here) {
     || Number(b.id === here.id) - Number(a.id === here.id) || a.id.localeCompare(b.id));
 }
 
-// The PS Store's tag for one platform, sized for a sheet row.
+// The PS Store's tag for one platform, sized for a sheet row. Sizes stay on the links below, where
+// the download actually comes from, rather than beside the PS5 mark.
 function VersionRow({edition, twins, here}) {
   const t = useT();
   const focused = useIsFocused();
-  // The size of what the row would download, from the same source the download uses.
-  const releases = edition.releases || [];
-  const bytes = releases[preferredRelease(releases)]?.sizeBytes;
-  const detail = [
-    edition.platform === 'ps5' ? t('downloadSheet.native') : t('downloadSheet.backward'),
-    bytes ? formatBytes(bytes) : edition.sizeGb ? formatSize(edition.sizeGb) : null,
-  ].filter(Boolean).join(' · ');
+  const detail = edition.platform === 'ps5' ? t('downloadSheet.native') : t('downloadSheet.backward');
   return (
     <>
       <FocusRing />
@@ -123,7 +118,7 @@ export function DownloadSheet({title, editions, current, releases, selected, spa
   const own = edition.id === current;
   const links = own ? releases || [] : edition.releases || [];
   // One block per source: the site's name as a header, its links underneath.
-  const sections = useMemo(() => providerSections(links.filter(release => !release.unavailableReason)), [links]);
+  const sections = useMemo(() => providerSections(links), [links]);
   const recommended = own ? selected : preferredRelease(links);
   // Picking a link only selects it — the check mark moves and the space box recomputes; the sheet's
   // own Download button starts it.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
 import {Http, Image} from '@ps5-react/core';
-import {REMOTE_BASE} from './catalog.js';
+import {REMOTE_BASE, catalogUrl} from './catalog.js';
 
 // The apps feed is a small JSON list on the catalog host (apps.json). Its download links are not
 // release files: each is `/api/latest`, which redirects to the project's newest asset, so the
@@ -11,6 +11,18 @@ let list = [];
 let loaded = false;
 
 export const apps = () => list;
+
+// GitHub's own release API: `latest` is empty for a project whose releases are all prereleases
+// (MihawkOS), so its newest listed release is the fallback.
+async function latestRelease(repo) {
+  if (!/^[A-Za-z0-9_.-]{1,40}\/[A-Za-z0-9_.-]{1,60}$/.test(repo || '')) return null;
+  const latest = await Http.request(`https://api.github.com/repos/${repo}/releases/latest`, {maxBytes: 1024 * 1024});
+  if (latest.ok) return latest.json();
+  const listed = await Http.request(`https://api.github.com/repos/${repo}/releases?per_page=1`, {maxBytes: 1024 * 1024});
+  if (!listed.ok) return null;
+  const found = await listed.json();
+  return Array.isArray(found) ? found[0] || null : null;
+}
 
 export async function loadApps() {
   if (loaded) return true;
@@ -24,17 +36,18 @@ export async function loadApps() {
     const data = JSON.parse(await response.text());
     if (!Array.isArray(data)) { console.log('apps: not a list'); return false; }
     list = data.filter(app => app && typeof app.id === 'string' && typeof app.title === 'string');
+    list.forEach(app => { app.cover = catalogUrl(app.cover); });
     // Resolve each app's newest asset here, once per tab visit: the download then goes straight to
-    // the asset URL instead of a Vercel redirect → GitHub redirect chain, whose HTML hop made the
-    // engine ask for browser verification. A failed lookup keeps the redirect link as a fallback.
+    // the asset URL instead of a redirect chain whose HTML hop made the engine ask for browser
+    // verification. The static catalogue host runs no function, so GitHub itself is asked.
     await Promise.all(list.map(async app => {
       try {
-        const response = await Http.request(`${latestUrl(app)}&json=1`, {maxBytes: 4096});
-        if (!response.ok) return;
-        const answer = await response.json();
-        if (answer && typeof answer.url === 'string' && /\.(zip|ffpkg|ffpfsc|ffpfs|exfat|pkg)$/i.test(answer.url)) {
-          app.assetUrl = answer.url;
-          app.assetVersion = answer.version || '';
+        const release = await latestRelease(app.repo);
+        const pattern = app.match ? new RegExp(app.match) : null;
+        const asset = release && pattern && (release.assets || []).find(item => pattern.test(item.name));
+        if (asset) {
+          app.assetUrl = asset.browser_download_url;
+          app.assetVersion = release.tag_name || '';
         }
       } catch (error) { console.log(`apps: ${app.id} asset not resolved: ${error.message}`); }
     }));
@@ -52,9 +65,13 @@ export async function loadApps() {
   }
 }
 
-export const latestUrl = app => app.assetUrl
-  || `${REMOTE_BASE}/api/latest?repo=${encodeURIComponent(app.repo || '')}`
-  + (app.match ? `&match=${encodeURIComponent(app.match)}` : '');
+// An unresolved app has no link rather than a dead one: the static catalogue host cannot run the
+// `/api/latest` function, and the download button then reads "No download source".
+const FUNCTION_HOST = !/github\.io(\/|$)/i.test(REMOTE_BASE);
+export const latestUrl = app => app.assetUrl || (FUNCTION_HOST
+  ? `${REMOTE_BASE}/api/latest?repo=${encodeURIComponent(app.repo || '')}`
+    + (app.match ? `&match=${encodeURIComponent(app.match)}` : '')
+  : '');
 
 // An app shown through the game UI: the same fields a catalog card and page read, so the screens
 // need no app-specific code. Its one "release" is the latest-asset redirect.
