@@ -47,17 +47,26 @@ function Meta({game}) {
       <motion.View variants={rise} className="mt-2">
         <Text className="w-[640px] font-sans text-[15px] text-muted truncate">
           {latin(rtl, fitBytes(game.developer, SPAN_MAX - 3))}
-          {game.developer && game.genres.length > 0 ? <Text className="text-subtle"> · </Text> : null}
-          {game.genres.map((g, i) => (
-            <Text key={g}>{i ? ', ' : ''}{genreLabel(g, t)}</Text>
-          ))}
+          {game.developer && game.genres.length > 0 ? <Text className="text-subtle">{'  ·  '}</Text> : null}
+          {fitBytes(game.genres.map(genreLabel).join(', '), SPAN_MAX)}
         </Text>
+      </motion.View>
+      <motion.View variants={rise} className="mt-4 flex-row items-center gap-6">
+        {game.metacritic ? (
+          <View className="flex-row items-center gap-2">
+            <View className="rounded-sm bg-fg px-1.5">
+              <Text className="font-sans text-sm font-bold text-canvas">{String(game.metacritic)}</Text>
+            </View>
+            <Text className="font-sans text-sm text-muted">{t('game.metacritic')}</Text>
+          </View>
+        ) : null}
+        {game.year ? <Text className="font-sans text-sm text-muted">{t('game.released', {year: String(game.year)})}</Text> : null}
       </motion.View>
     </>
   );
 }
 
-/** Hero band: art across the top band, cover, logo and actions beside it.
+// Like the console's game pages: art across the top band, cover, logo and actions beside it.
 // The art appears at once and only the text blocks rise in. Fading or sliding the art repaints it
 // and both gradients every frame (~16 ms of raster at 1080p on an M4, 33 ms frames), measured too slow.
 export function GameHero({game, download, onBack, onDownloaded, onRequestDialog, artReady = true}) {

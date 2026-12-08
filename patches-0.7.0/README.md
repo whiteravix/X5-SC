@@ -1,33 +1,6 @@
-# XG5 0.7.0 patches — image-cache + last-part + space-resume
+# XG5 0.7.0 image-cache + last-part + space-resume (BackUp tree)
 
-**Folder:** `patches-0.7.0/` on `whiteravix/X5-SC` (main).
-
-These are source overlays only. Original tree under `game-store/` is unchanged until you confirm and merge.
-
-## Status of this folder (2026-12-06)
-
-| File | On GitHub | Notes |
-|------|-----------|--------|
-| `README.md` | yes | this file |
-| `native/game/art.js` | yes | OK |
-| `native/state/catalog-location.js` | yes | OK |
-| `native/ui/Cover.jsx` | yes | cacheArtOnLoad on onLoad |
-| `native/ui/GameLogo.jsx` | yes | cacheArtOnLoad on onLoad |
-| `native/game/GameHero.jsx` | **partial** | needs replace from zip (Meta incomplete) |
-| `native/state/catalog.js` | **placeholder** | **use zip** (~44 KB) |
-| `native/state/download-queue.js` | **missing** | **use zip** (~98 KB) |
-
-**Complete files:** project folder `artifacts/XG5-0.7.0-patches.zip` and `artifacts/BackUp/game-store/native/`.
-
-SHA-256 of the full sources to copy:
-
-```
-fd743f3bcd943f14a375695b29aa8555c85ebb90b0587005f58d6d5375436439  catalog.js
-77b647a5ed28280aa766ff6eba72a042bc9c743307921121db1836b3459db70b  download-queue.js
-8bd579b5d175eb98e5170ea38231fd6f4773cca467d448d5ecf6af7679bc72c0  GameHero.jsx
-```
-
-Copy those three from the zip into this folder (or into live `game-store/native/`), then build.
+Work in this folder only. Original files on GitHub `whiteravix/X5-SC` are **not** changed until you confirm the app is fine.
 
 ## Image flow (requested)
 
@@ -77,11 +50,29 @@ Messages explicitly say the download is kept and to free space then resume. Spac
 
 ## Build status (0.7.0 binary)
 
-This environment does **not** have the PS5 React framework required for a full console build. `version.js` on origin is already `0.7.0`. These are source patches only.
+This environment does **not** have the PS5 React framework (`PS5_REACT_DIR`) required to run:
 
-**To produce the console build:**
+```text
+npm run build -- --app-dir game-store/native
+make-exfat … → XG5-PPSA07070-0.7.0.exfat
+```
 
-1. Overlay `patches-0.7.0/game-store/native/` (with the three full files from the zip) onto your `game-store/native/` tree.
-2. `npm run build -- --app-dir native` against your `ps5-react`, then `make-exfat` → `XG5-PPSA07070-0.7.0.exfat`.
+`version.js` on origin is already `0.7.0`. The changes here are source patches only.
 
-When confirmed, say so and we can push these into the live `game-store/` tree.
+**To produce the console build on a machine that has the toolchain:**
+
+1. Copy the files under `BackUp/game-store/native/` over the matching paths in your `X5-SC/game-store/native/` checkout (or merge them).
+2. From the game-store release skill / your usual build host:
+   - `npm run build -- --app-dir native` (against your `ps5-react`)
+   - pack with `make-exfat` → `XG5-PPSA07070-0.7.0.exfat` (+ zip)
+3. Or say the word and we can **push these patches to a branch on `X5-SC`** so you build from GitHub.
+
+## How to test (source / device)
+
+1. Overlay these files on a 0.7.0 tree and build, or wait for a branch push.
+2. Empty `XG5/Images` + GitHub catalog → covers appear as you scroll; files appear under `XG5/Images/covers/<id>.*`.
+3. Relaunch offline → already-visited games keep local art.
+4. Multi-part download with low free space near the end → incomplete-part or space error; free space → Resume continues without re-downloading finished volumes.
+5. Extract with no room → row says download is kept; free space → Resume extracts.
+
+When confirmed, say so and we can push to `X5-SC` and/or guide the release steps on your build machine.
