@@ -1,7 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
-import {Downloads, FileSystem, Http} from '@ps5-react/core';
+import {Archives, Downloads, FileSystem, Http} from '@ps5-react/core';
 import {formatDate as dateIn, formatNumber, t} from '../i18n/core.js';
 import {createPageCache} from './page-cache.js';
 import {createReleaseCache} from './release-cache.js';
@@ -70,11 +70,11 @@ async function requestUpdate(path, options) {
 
 // The art URLs inside the catalogue name one of the hosts the files have been served from; every
 // one of them is read from the host that carries the covers.
+// Catalogue JSON comes from GitHub Pages (REMOTE_BASE).
+// Image URLs in games.json that already point at GitHub Pages stay; other https URLs stay for online fallback.
 const PAGES = 'https://whiteravix.github.io/XCat5';
-const OLD_HOST = 'https://xcat5.wikigames.ir';
 export const catalogUrl = url => {
   if (typeof url !== 'string') return url;
-  for (const host of [OLD_HOST, PAGES]) if (url.startsWith(host)) return `${PAGES}${url.slice(host.length)}`;
   return url;
 };
 // The native transport rejects a maxBytes above 4 MiB (network_api.cpp), which fails the call
@@ -349,15 +349,25 @@ function oneCardPerWork(entries) {
 // pack is missing a file, keep the remote URL from games.json so the Image component can fetch it
 // as the user navigates. Successful remote loads are saved back into the pack (see cacheArtOnLoad)
 // so the next launch (and later cards) use the local copy without hitting the network again.
+// Prefer local XG5/Images when present. If that slot is empty, keep the remote URL from
+// games.json so the Image component can
+// fetch it. Optional bulk pack: Settings → Download images (XG5-Images.zip).
 const hostArt = (game, index) => {
-  const art = {...game.art};
+  const art = {...(game.art || {})};
   if (index.cover[game.id]) {
     art.cover = index.cover[game.id];
     art.coverFallbacks = undefined;
+  } else {
+    if (art.cover) art.cover = catalogUrl(art.cover) || undefined;
+    if (Array.isArray(art.coverFallbacks)) {
+      art.coverFallbacks = art.coverFallbacks.map(catalogUrl).filter(Boolean);
+      if (!art.coverFallbacks.length) art.coverFallbacks = undefined;
+    }
   }
-  // else leave art.cover / coverFallbacks as the remote URLs from the catalog
   if (index.hero[game.id]) art.hero = index.hero[game.id];
+  else if (art.hero) art.hero = catalogUrl(art.hero) || undefined;
   if (index.logo[game.id]) art.logo = index.logo[game.id];
+  else if (art.logo) art.logo = catalogUrl(art.logo) || undefined;
   return {...game, art};
 };
 
@@ -373,7 +383,7 @@ const artCacheJobs = new Map();
  */
 export function cacheArtOnLoad(gameId, kind, uri) {
   if (!gameId || !['cover', 'hero', 'logo'].includes(kind) || typeof uri !== 'string') return;
-  if (!/^https?:\/\//i.test(uri)) return; // already local (file path) or empty
+  if (!/^https?:\/\//i.test(uri)) return; // already local
   const base = CATALOG_DIR;
   if (!base) return;
   let ext = '.jpg';
@@ -386,12 +396,12 @@ export function cacheArtOnLoad(gameId, kind, uri) {
   if (artCacheJobs.has(destination)) return;
   try {
     if (FileSystem.exists(destination) && (FileSystem.stat(destination)?.size || 0) > 0) return;
-  } catch { /* proceed to download */ }
+  } catch { /* proceed */ }
   artCacheJobs.set(destination, true);
   (async () => {
     try {
       FileSystem.mkdir(`${base}/Images/${kind}s`, {recursive: true});
-      const task = Downloads.enqueue({url: uri, destination, connections: 4, unlimited: true, rejectHtml: true});
+      const task = Downloads.enqueue({url: uri, destination, connections: 2, unlimited: true, rejectHtml: true});
       await task.done;
       console.log(`catalog: cached ${kind} for ${gameId} → ${destination}`);
     } catch (error) {
@@ -594,51 +604,109 @@ function imageFilename(url) {
 
 // The catalogue's own art, pulled from GitHub beside the JSON: every cover/hero/logo the games
 // name, into `XG5/Images`. Files already on the drive are skipped, so a repeat update is quick.
+// Per-file image URLs are never fetched. Art ships as XG5-Images.zip on the XG5 releases page.
 async function syncImages(report = () => {}) {
-  let games = fetchedGames;
-  if (!Array.isArray(games)) {
-    try { games = JSON.parse(FileSystem.readFile(localPath('games.json'))); } catch { return {total: 0, done: 0, failed: 0}; }
+  report(1);
+  console.log('catalog: images skipped (use Settings → Download images for XG5-Images.zip)');
+  return {total: 0, done: 0, failed: 0};
+}
+
+/** GitHub release asset for the full local art pack. */
+export const IMAGES_PACK_URL =
+  'https://github.com/Xavirplay/XG5/releases/latest/download/XG5-Images.zip';
+
+/**
+ * HEAD the release asset and return {bytes, label} for the Settings row.
+ * label is human-readable size or "unknown size" when the host omits Content-Length.
+ */
+export async function imagesPackInfo() {
+  try {
+    const response = await Http.request(IMAGES_PACK_URL, {method: 'HEAD'});
+    if (!response?.ok) return {bytes: null, label: 'unknown size', url: IMAGES_PACK_URL};
+    const header = response.headers?.['content-length'] ?? response.headers?.['Content-Length'];
+    const bytes = header != null ? Number(header) : null;
+    if (!Number.isFinite(bytes) || bytes <= 0) return {bytes: null, label: 'unknown size', url: IMAGES_PACK_URL};
+    return {bytes, label: formatSizeLabel(bytes), url: IMAGES_PACK_URL};
+  } catch {
+    return {bytes: null, label: 'unknown size', url: IMAGES_PACK_URL};
   }
-  console.log(`catalog: images source ${games.length} games, art ${games.some(game => game?.art?.cover) ? 'present' : 'missing'}`);
-  const found = new Map();
-  for (const game of games) {
-    for (const kind of IMAGE_KINDS) {
-      const url = game?.art?.[kind];
-      if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
-      const name = imageFilename(url);
-      if (!name) continue;
-      const destination = `${CATALOG_DIR}/Images/${kind}s/${name}`;
-      if (!found.has(destination)) found.set(destination, {url, destination, kind});
-    }
-  }
-  const pending = [...found.values()].filter(job => {
-    try { return !(FileSystem.exists(job.destination) && (FileSystem.stat(job.destination)?.size || 0) > 0); }
-    catch { return true; }
-  });
-  console.log(`catalog: images ${found.size} known, ${pending.length} to download`);
-  if (!pending.length) { report(1); return {total: 0, done: 0, failed: 0}; }
-  let index = 0, done = 0, failed = 0;
-  const worker = async () => {
-    while (index < pending.length) {
-      const job = pending[index++];
-      try {
-        FileSystem.mkdir(`${CATALOG_DIR}/Images/${job.kind}s`, {recursive: true});
-        const task = Downloads.enqueue({url: job.url, destination: job.destination,
-          connections: 8, unlimited: true, rejectHtml: true});
-        await task.done;
-        done++;
-      } catch (error) {
-        failed++;
-        console.log(`catalog: image ${job.destination} failed: ${describe(error)}`);
+}
+
+function formatSizeLabel(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+  if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+}
+
+/**
+ * Download XG5-Images.zip from GitHub releases, replace the entire `XG5/Images` folder, and
+ * signal that the app should be restarted so artIndex reloads from disk.
+ * report(fraction 0..1) for a progress bar. Returns {ok, bytes, needRestart, error?}.
+ */
+export async function installImagesPack(report = () => {}) {
+  const base = CATALOG_DIR;
+  if (!base) return {ok: false, needRestart: false, error: 'No catalogue folder'};
+  const imagesDir = `${base}/Images`;
+  const zipPath = `${base}/XG5-Images.zip`;
+  const stageDir = `${base}/Images.incoming`;
+  try {
+    report(0.02);
+    // Clear previous incomplete attempts
+    try { FileSystem.removeTree(stageDir); } catch { /* ok */ }
+    try { FileSystem.remove(zipPath); } catch { /* ok */ }
+    FileSystem.mkdir(stageDir, {recursive: true});
+    report(0.05);
+    const task = Downloads.enqueue({
+      url: IMAGES_PACK_URL,
+      destination: zipPath,
+      connections: 8,
+      unlimited: true,
+      rejectHtml: true,
+    });
+    const off = task.subscribe?.(progress => {
+      if (progress?.total) report(0.05 + 0.7 * Math.min(1, (progress.written || 0) / progress.total));
+      else if (progress?.written) report(Math.min(0.7, 0.05 + (progress.written / (200 * 1024 * 1024)) * 0.7));
+    });
+    let result;
+    try { result = await task.done; } finally { try { off?.(); } catch { /* ok */ } }
+    const bytes = result?.written ?? FileSystem.stat(zipPath)?.size ?? 0;
+    report(0.78);
+    // Extract into staging so a failed unpack does not wipe the existing pack
+    const extraction = Archives.extract({archive: zipPath, destination: stageDir});
+    await extraction.done;
+    report(0.9);
+    // Replace entire Images folder with the pack contents
+    try { FileSystem.removeTree(imagesDir); } catch { /* ok */ }
+    // Zip may contain Images/covers/... or covers/... at root — normalise
+    const stagedRoot = FileSystem.exists(`${stageDir}/Images`) ? `${stageDir}/Images`
+      : FileSystem.exists(`${stageDir}/covers`) || FileSystem.exists(`${stageDir}/heroes`) || FileSystem.exists(`${stageDir}/logos`)
+        ? stageDir
+        : stageDir;
+    if (stagedRoot === stageDir && !FileSystem.exists(`${stageDir}/covers`)) {
+      // Maybe one top-level folder
+      const kids = FileSystem.readDir(stageDir) || [];
+      const only = kids.filter(k => k.isDirectory);
+      if (only.length === 1) {
+        FileSystem.rename(`${stageDir}/${only[0].name}`, imagesDir);
+      } else {
+        FileSystem.rename(stageDir, imagesDir);
       }
-      const finished = done + failed;
-      report(finished / pending.length);
-      if (finished % 100 === 0) console.log(`catalog: images ${finished}/${pending.length}`);
+    } else {
+      FileSystem.rename(stagedRoot, imagesDir);
     }
-  };
-  // Four files at a time: enough to finish in minutes without holding the engine's connections.
-  await Promise.all([worker(), worker(), worker(), worker()]);
-  return {total: pending.length, done, failed};
+    try { FileSystem.removeTree(stageDir); } catch { /* ok */ }
+    try { FileSystem.remove(zipPath); } catch { /* ok */ }
+    report(1);
+    console.log(`catalog: images pack installed (${bytes} bytes) → ${imagesDir}; restart required`);
+    return {ok: true, bytes, needRestart: true};
+  } catch (error) {
+    const message = error && error.message ? error.message : String(error);
+    console.log(`catalog: images pack failed: ${message}`);
+    try { FileSystem.removeTree(stageDir); } catch { /* ok */ }
+    try { FileSystem.remove(zipPath); } catch { /* ok */ }
+    return {ok: false, needRestart: false, error: message};
+  }
 }
 
 /**
@@ -805,8 +873,8 @@ const RELEASES = [
   {value: 'older', label: 'filters.release.older', test: year => year < 2020},
 ];
 
-const genreFacet = {key: 'genre', options: [], has: (game, value) => game.genres.includes(value)};
-const featureFacet = {key: 'feature', options: [], has: (game, value) => game.features.includes(value)};
+const genreFacet = {key: 'genre', options: [], has: (game, value) => (game.genres || []).includes(value)};
+const featureFacet = {key: 'feature', options: [], has: (game, value) => (game.features || []).includes(value)};
 const providerFacet = {key: 'provider', any: true, options: [], has: (game, value) => game.providers?.includes(value)};
 
 /**
@@ -834,7 +902,7 @@ function rebuildFacets() {
   providerFacet.options = [...hostCounts].filter(([host, count]) => count >= MIN_HOST_GAMES || host === CDN_HOST)
     .sort((a, b) => (b[0] === CDN_HOST) - (a[0] === CDN_HOST) || b[1] - a[1])
     .map(([host]) => ({value: host, name: HOST_NAMES[host] ?? host}));
-  genreFacet.options = named(byGames(genres, (game, genre) => game.genres.includes(genre)), 'genre');
+  genreFacet.options = named(byGames(genres, (game, genre) => (game.genres || []).includes(genre)), 'genre');
   featureFacet.options = named(features, 'feature');
 }
 
@@ -893,7 +961,7 @@ export const summaryOf = game =>
   game.about.find(text => text.length > 80 && text !== text.toUpperCase()) ?? game.shortDescription;
 
 export function relatedGames(game, limit = 6) {
-  const shared = other => other.genres.filter(genre => game.genres.includes(genre)).length;
+  const shared = other => (other.genres || []).filter(genre => (game.genres || []).includes(genre)).length;
   return games
     .filter(other => other.id !== game.id && shared(other) > 0)
     .sort((a, b) => shared(b) - shared(a) || b.recommendations - a.recommendations)
